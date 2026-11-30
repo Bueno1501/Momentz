@@ -14,6 +14,8 @@ const presentesRoutes = require('./routes/presentesRoutes');
 const orcamentoRouter = require('./routes/orcamentoRoutes');
 const mercadoPagoRoutes = require('./routes/mercadoPagoRoutes');
 const pagamentosRoutes = require('./routes/pagamentosRoutes');
+const galeriaParticipantesRoutes = require('./routes/galeriaParticipantesRoutes');
+const galeriaAcessoRoutes = require('./routes/galeriaAcessoRoutes');
 
 const app = express();
 
@@ -29,6 +31,8 @@ app.use('/fotos', fotosRoutes);
 app.use('/orcamento', orcamentoRouter);
 app.use('/mercadopago', mercadoPagoRoutes);
 app.use('/pagamentos', pagamentosRoutes);
+app.use('/galeria/participantes', galeriaParticipantesRoutes);
+app.use('/galeria', galeriaAcessoRoutes);
 
 app.get('/', (req, res) => {
     res.send('Momentz ON!');

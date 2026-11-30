@@ -3,53 +3,129 @@ const crypto = require("crypto");
 
 const { enviarArquivo, gerarUrlTemporaria } = require("../services/r2Service");
 
-const path = require("path");
+const consultarBanco = (sql, parametros = []) =>
+  new Promise((resolve, reject) => {
+    conexao.query(sql, parametros, (erro, resultado) => {
+      if (erro) {
+        return reject(erro);
+      }
 
-const buscarEventoAdministrador = (usuarioId, eventoId, callback) => {
-  const sql = `
-        SELECT evento_id
-        FROM evento
-        WHERE usuario_id = ?
-            AND evento_id = ?
-        LIMIT 1
-    `;
-
-  conexao.query(sql, [usuarioId, eventoId], (erro, resultados) => {
-    if (erro) {
-      return callback(erro);
-    }
-
-    if (resultados.length === 0) {
-      return callback(null, null);
-    }
-
-    return callback(null, resultados[0].evento_id);
+      resolve(resultado);
+    });
   });
+
+const buscarEventoAdministrador = async (usuarioId, eventoId) => {
+  const sql = `
+    SELECT evento_id
+    FROM evento
+    WHERE usuario_id = ?
+      AND evento_id = ?
+    LIMIT 1
+  `;
+
+  const resultados = await consultarBanco(sql, [usuarioId, eventoId]);
+
+  return resultados[0]?.evento_id || null;
 };
 
-const salvarFotos = async (arquivos, eventoId, convidadoId, res) => {
+const validarArquivos = (arquivos, limite, res) => {
+  if (!arquivos || arquivos.length === 0) {
+    res.status(400).json({
+      erro: "Selecione pelo menos uma foto.",
+    });
+
+    return false;
+  }
+
+  if (arquivos.length > limite) {
+    res.status(400).json({
+      erro: `Você pode enviar no máximo ${limite} fotos por vez.`,
+    });
+
+    return false;
+  }
+
+  return true;
+};
+
+const calcularValidadeGaleria = async (eventoId) => {
+  const sql = `
+    SELECT TIMESTAMPDIFF(
+      SECOND,
+      UTC_TIMESTAMP(),
+      CONVERT_TZ(
+        DATE_ADD(DATE(data_evento), INTERVAL 3 DAY),
+        '-03:00',
+        '+00:00'
+      )
+    ) AS segundos_restantes
+    FROM evento
+    WHERE evento_id = ?
+    LIMIT 1
+  `;
+
+  const resultados = await consultarBanco(sql, [eventoId]);
+
+  const segundos = Number(resultados[0]?.segundos_restantes || 0);
+
+  return Math.max(0, Math.min(3600, segundos));
+};
+
+const prepararFotos = async (resultados, validade = 3600) => {
+  return Promise.all(
+    resultados.map(async (foto) => ({
+      ...foto,
+      url_foto: await gerarUrlTemporaria(foto.url_foto, validade),
+    })),
+  );
+};
+
+const salvarFotos = async (
+  arquivos,
+  eventoId,
+  convidadoId,
+  galeriaUsuarioId,
+  res,
+) => {
   const fotosSalvas = [];
 
+  const extensoesPermitidas = {
+    "image/jpeg": ".jpg",
+    "image/png": ".png",
+    "image/webp": ".webp",
+    "image/gif": ".gif",
+  };
+
   for (const arquivo of arquivos) {
-    const extensoesPermitidas = {
-      "image/jpeg": ".jpg",
-      "image/png": ".png",
-      "image/webp": ".webp",
-      "image/gif": ".gif",
-    };
-
-    const extensao = extensoesPermitidas[arquivo.mimetype];
-
-    if (!extensao) {
+    if (!extensoesPermitidas[arquivo.mimetype]) {
       return res.status(400).json({
         erro: "Formato de imagem não permitido.",
       });
     }
+  }
+
+  for (const arquivo of arquivos) {
+    const extensao = extensoesPermitidas[arquivo.mimetype];
 
     const nomeArquivo = `${crypto.randomUUID()}${extensao}`;
+
     const chave = `fotos/${eventoId}/${nomeArquivo}`;
 
     try {
+      let validade = 3600;
+
+      if (galeriaUsuarioId !== null) {
+        validade = await calcularValidadeGaleria(eventoId);
+
+        if (validade <= 0) {
+          return res.status(403).json({
+            erro: "O prazo de acesso à galeria foi encerrado.",
+            fotos_salvas: fotosSalvas,
+            quantidade_salva: fotosSalvas.length,
+          });
+        }
+      }
+
       await enviarArquivo({
         chave,
         buffer: arquivo.buffer,
@@ -57,33 +133,34 @@ const salvarFotos = async (arquivos, eventoId, convidadoId, res) => {
       });
 
       const sql = `
-                INSERT INTO foto (
-                    url_foto,
-                    nome_arquivo,
-                    evento_id,
-                    convidado_id
-                )
-                VALUES (?, ?, ?, ?)
-            `;
+        INSERT INTO foto (
+          url_foto,
+          nome_arquivo,
+          evento_id,
+          convidado_id,
+          galeria_usuario_id
+        )
+        VALUES (?, ?, ?, ?, ?)
+      `;
 
-      const resultado = await new Promise((resolve, reject) => {
-        conexao.query(
-          sql,
-          [chave, nomeArquivo, eventoId, convidadoId],
-          (erro, resultado) => {
-            if (erro) {
-              return reject(erro);
-            }
-
-            resolve(resultado);
-          },
-        );
-      });
+      const resultado = await consultarBanco(sql, [
+        chave,
+        nomeArquivo,
+        eventoId,
+        convidadoId,
+        galeriaUsuarioId,
+      ]);
 
       let urlTemporaria = null;
 
       try {
-        urlTemporaria = await gerarUrlTemporaria(chave);
+        if (galeriaUsuarioId !== null) {
+          validade = await calcularValidadeGaleria(eventoId);
+        }
+
+        if (validade > 0) {
+          urlTemporaria = await gerarUrlTemporaria(chave, validade);
+        }
       } catch (erroUrl) {
         console.error("Erro ao gerar URL temporária:", erroUrl);
       }
@@ -114,30 +191,32 @@ const salvarFotos = async (arquivos, eventoId, convidadoId, res) => {
 const uploadFotosConvidado = async (req, res) => {
   const arquivos = req.files;
 
-  if (!arquivos || arquivos.length === 0) {
-    return res.status(400).json({
-      erro: "Selecione pelo menos uma foto.",
-    });
-  }
-
-  if (arquivos.length > 5) {
-    return res.status(400).json({
-      erro: "Você pode enviar no máximo 5 fotos por vez.",
-    });
+  if (!validarArquivos(arquivos, 5, res)) {
+    return;
   }
 
   const { evento_id, convidado_id } = req.convidado;
 
-  return salvarFotos(arquivos, evento_id, convidado_id, res);
+  return salvarFotos(arquivos, evento_id, convidado_id, null, res);
 };
 
-const uploadFotosAdministrador = (req, res) => {
+const uploadFotosGaleria = async (req, res) => {
   const arquivos = req.files;
 
-  if (!arquivos || arquivos.length === 0) {
-    return res.status(400).json({
-      erro: "Selecione pelo menos uma foto.",
-    });
+  if (!validarArquivos(arquivos, 5, res)) {
+    return;
+  }
+
+  const { evento_id, galeria_usuario_id } = req.galeria;
+
+  return salvarFotos(arquivos, evento_id, null, galeria_usuario_id, res);
+};
+
+const uploadFotosAdministrador = async (req, res) => {
+  const arquivos = req.files;
+
+  if (!validarArquivos(arquivos, 20, res)) {
+    return;
   }
 
   if (req.usuario.tipo_usuario !== "Administrador") {
@@ -149,74 +228,178 @@ const uploadFotosAdministrador = (req, res) => {
   const usuarioId = req.usuario.usuario_id;
   const { eventoId } = req.params;
 
-  buscarEventoAdministrador(
-    usuarioId,
-    eventoId,
-    async (erro, eventoIdValidado) => {
-      if (erro) {
-        console.error("Erro ao validar evento:", erro);
+  try {
+    const eventoIdValidado = await buscarEventoAdministrador(
+      usuarioId,
+      eventoId,
+    );
 
-        return res.status(500).json({
-          erro: "Erro ao consultar evento.",
-        });
-      }
+    if (!eventoIdValidado) {
+      return res.status(403).json({
+        erro: "Evento não encontrado ou não pertence ao administrador.",
+      });
+    }
 
-      if (!eventoIdValidado) {
-        return res.status(403).json({
-          erro: "Evento não encontrado ou não pertence ao administrador.",
-        });
-      }
+    return salvarFotos(arquivos, eventoIdValidado, null, null, res);
+  } catch (erro) {
+    console.error("Erro ao validar evento:", erro);
 
-      return salvarFotos(arquivos, eventoIdValidado, null, res);
-    },
-  );
+    return res.status(500).json({
+      erro: "Erro ao consultar evento.",
+    });
+  }
 };
 
-const listarFotosConvidado = (req, res) => {
+
+const listarFotosConvidado = async (req, res) => {
   const { evento_id, convidado_id } = req.convidado;
 
-  const sql = `
-        SELECT
-            foto_id,
-            nome_arquivo,
-            url_foto,
-            evento_id,
-            convidado_id
-        FROM foto
-        WHERE evento_id = ?
-          AND convidado_id = ?
-        ORDER BY foto_id DESC
-    `;
+  try {
+    const sql = `
+            SELECT
+                f.foto_id,
+                f.nome_arquivo,
+                f.url_foto,
+                f.evento_id,
+                f.convidado_id,
+                f.galeria_usuario_id,
+                COALESCE(
+                    autor.nome,
+                    gu.nome
+                ) AS nome_convidado
 
-  conexao.query(sql, [evento_id, convidado_id], async (erro, resultados) => {
-    if (erro) {
-      console.error("Erro ao buscar fotos do convidado:", erro);
+            FROM foto f
 
-      return res.status(500).json({
-        erro: "Erro ao buscar suas fotos.",
-      });
-    }
+            INNER JOIN convidado c
+                ON c.convidado_id = ?
+                AND c.evento_id = f.evento_id
 
-    try {
-      const fotos = await Promise.all(
-        resultados.map(async (foto) => ({
-          ...foto,
-          url_foto: await gerarUrlTemporaria(foto.url_foto),
-        })),
-      );
+            LEFT JOIN convidado autor
+                ON autor.convidado_id = f.convidado_id
+                AND autor.evento_id = f.evento_id
 
-      return res.status(200).json(fotos);
-    } catch (erroUrl) {
-      console.error("Erro ao gerar URLs:", erroUrl);
+            LEFT JOIN galeria_usuario gu
+                ON gu.galeria_usuario_id = f.galeria_usuario_id
+                AND gu.evento_id = f.evento_id
 
-      return res.status(500).json({
-        erro: "Erro ao preparar visualização das fotos.",
-      });
-    }
-  });
+            WHERE f.evento_id = ?
+
+            AND (
+                f.convidado_id = c.convidado_id
+
+                OR BINARY gu.email =
+                   BINARY LOWER(TRIM(c.email))
+
+                OR EXISTS (
+                    SELECT 1
+                    FROM galeria_participante gp
+
+                    WHERE gp.evento_id = f.evento_id
+
+                    AND BINARY gp.email =
+                        BINARY LOWER(TRIM(c.email))
+                )
+            )
+
+            ORDER BY f.foto_id DESC
+        `;
+
+    const resultados = await consultarBanco(sql, [convidado_id, evento_id]);
+
+    const fotos = await prepararFotos(resultados);
+
+    res.set("Cache-Control", "no-store");
+
+    return res.status(200).json(fotos);
+  } catch (erro) {
+    console.error("Erro ao buscar fotos do convidado:", erro);
+
+    return res.status(500).json({
+      erro: "Erro ao buscar suas fotos.",
+    });
+  }
 };
 
-const listarFotosAdministrador = (req, res) => {
+const listarFotosGaleria = async (req, res) => {
+  const { evento_id, galeria_usuario_id, email, participante_autorizado } =
+    req.galeria;
+
+  try {
+    let sql = `
+      SELECT
+        f.foto_id,
+        f.nome_arquivo,
+        f.url_foto,
+        f.evento_id,
+        f.convidado_id,
+        f.galeria_usuario_id,
+
+        COALESCE(
+          c.nome,
+          gu.nome
+        ) AS nome_convidado
+
+      FROM foto f
+
+      LEFT JOIN convidado c
+        ON c.convidado_id = f.convidado_id
+        AND c.evento_id = f.evento_id
+
+      LEFT JOIN galeria_usuario gu
+        ON gu.galeria_usuario_id =
+           f.galeria_usuario_id
+        AND gu.evento_id = f.evento_id
+
+      WHERE f.evento_id = ?
+    `;
+
+    const parametros = [evento_id];
+
+    if (!participante_autorizado) {
+      sql += `
+        AND (
+          f.galeria_usuario_id = ?
+
+          OR (
+            f.convidado_id IS NOT NULL
+            AND BINARY LOWER(TRIM(c.email)) =
+                BINARY ?
+          )
+        )
+      `;
+
+      parametros.push(galeria_usuario_id, email);
+    }
+
+    sql += `
+      ORDER BY f.foto_id DESC
+    `;
+
+    const resultados = await consultarBanco(sql, parametros);
+
+    const validade = await calcularValidadeGaleria(evento_id);
+
+    if (validade <= 0) {
+      return res.status(403).json({
+        erro: "O prazo de acesso à galeria foi encerrado.",
+      });
+    }
+
+    const fotos = await prepararFotos(resultados, validade);
+
+    res.set("Cache-Control", "no-store");
+
+    return res.status(200).json(fotos);
+  } catch (erro) {
+    console.error("Erro ao listar fotos da galeria:", erro);
+
+    return res.status(500).json({
+      erro: "Erro ao buscar fotos da galeria.",
+    });
+  }
+};
+
+const listarFotosAdministrador = async (req, res) => {
   if (req.usuario.tipo_usuario !== "Administrador") {
     return res.status(403).json({
       erro: "Acesso permitido somente ao administrador.",
@@ -226,14 +409,8 @@ const listarFotosAdministrador = (req, res) => {
   const usuarioId = req.usuario.usuario_id;
   const { eventoId } = req.params;
 
-  buscarEventoAdministrador(usuarioId, eventoId, (erro, eventoIdValido) => {
-    if (erro) {
-      console.error("Erro ao consultar evento:", erro);
-
-      return res.status(500).json({
-        erro: "Erro ao consultar evento.",
-      });
-    }
+  try {
+    const eventoIdValido = await buscarEventoAdministrador(usuarioId, eventoId);
 
     if (!eventoIdValido) {
       return res.status(403).json({
@@ -242,52 +419,55 @@ const listarFotosAdministrador = (req, res) => {
     }
 
     const sql = `
-            SELECT
-                f.foto_id,
-                f.nome_arquivo,
-                f.url_foto,
-                f.evento_id,
-                f.convidado_id,
-                c.nome AS nome_convidado
-            FROM foto f
-            LEFT JOIN convidado c
-                ON c.convidado_id = f.convidado_id
-            WHERE f.evento_id = ?
-            ORDER BY f.foto_id DESC
-        `;
+      SELECT
+        f.foto_id,
+        f.nome_arquivo,
+        f.url_foto,
+        f.evento_id,
+        f.convidado_id,
+        f.galeria_usuario_id,
 
-    conexao.query(sql, [eventoIdValido], async (erroFotos, resultados) => {
-      if (erroFotos) {
-        console.error("Erro ao listar fotos:", erroFotos);
+        COALESCE(
+          c.nome,
+          gu.nome
+        ) AS nome_convidado
 
-        return res.status(500).json({
-          erro: "Erro ao buscar fotos do evento.",
-        });
-      }
+      FROM foto f
 
-      try {
-        const fotos = await Promise.all(
-          resultados.map(async (foto) => ({
-            ...foto,
-            url_foto: await gerarUrlTemporaria(foto.url_foto),
-          })),
-        );
+      LEFT JOIN convidado c
+        ON c.convidado_id = f.convidado_id
+        AND c.evento_id = f.evento_id
 
-        return res.status(200).json(fotos);
-      } catch (erroUrl) {
-        console.error("Erro ao gerar URLs:", erroUrl);
+      LEFT JOIN galeria_usuario gu
+        ON gu.galeria_usuario_id =
+           f.galeria_usuario_id
+        AND gu.evento_id = f.evento_id
 
-        return res.status(500).json({
-          erro: "Erro ao preparar visualização das fotos.",
-        });
-      }
+      WHERE f.evento_id = ?
+
+      ORDER BY f.foto_id DESC
+    `;
+
+    const resultados = await consultarBanco(sql, [eventoIdValido]);
+
+    const fotos = await prepararFotos(resultados);
+
+    return res.status(200).json(fotos);
+  } catch (erro) {
+    console.error("Erro ao listar fotos do evento:", erro);
+
+    return res.status(500).json({
+      erro: "Erro ao buscar fotos do evento.",
     });
-  });
+  }
 };
 
 module.exports = {
   uploadFotosConvidado,
   uploadFotosAdministrador,
+  uploadFotosGaleria,
+
   listarFotosConvidado,
   listarFotosAdministrador,
+  listarFotosGaleria,
 };

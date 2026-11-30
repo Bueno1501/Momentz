@@ -1,17 +1,28 @@
-
 const express = require('express');
 const multer = require('multer');
 
 const router = express.Router();
 
-const authMiddleware = require('../middlewares/authMiddleware');
-const authConvidadoMiddleware = require('../middlewares/authConvidadoMiddleware');
+const authMiddleware = require(
+    '../middlewares/authMiddleware'
+);
+
+const authConvidadoMiddleware = require(
+    '../middlewares/authConvidadoMiddleware'
+);
+
+const authGaleriaMiddleware = require(
+    '../middlewares/authGaleriaMiddleware'
+);
 
 const {
     uploadFotosConvidado,
     uploadFotosAdministrador,
+    uploadFotosGaleria,
+
     listarFotosConvidado,
-    listarFotosAdministrador
+    listarFotosAdministrador,
+    listarFotosGaleria
 } = require('../controllers/fotosController');
 
 
@@ -33,7 +44,9 @@ const configurarUpload = (limiteFotos) => {
             ];
 
             if (!tiposPermitidos.includes(file.mimetype)) {
-                return cb(new Error('Formato de imagem não permitido.'));
+                return cb(
+                    new Error('Formato de imagem não permitido.')
+                );
             }
 
             cb(null, true);
@@ -42,6 +55,8 @@ const configurarUpload = (limiteFotos) => {
 };
 
 const uploadConvidado = configurarUpload(5);
+
+const uploadGaleria = configurarUpload(5);
 
 const uploadAdministrador = configurarUpload(20);
 
@@ -57,6 +72,20 @@ router.get(
     '/convidado/minhas',
     authConvidadoMiddleware,
     listarFotosConvidado
+);
+
+
+router.post(
+    '/galeria/upload',
+    authGaleriaMiddleware,
+    uploadGaleria.array('fotos', 5),
+    uploadFotosGaleria
+);
+
+router.get(
+    '/galeria/fotos',
+    authGaleriaMiddleware,
+    listarFotosGaleria
 );
 
 
