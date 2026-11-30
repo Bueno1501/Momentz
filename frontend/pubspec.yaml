@@ -44,6 +44,7 @@ dependencies:
   url_launcher: ^6.3.3
   currency_text_input_formatter: ^2.3.0
   http_parser: ^4.1.2
+  qr_flutter: ^4.1.0
 
 dev_dependencies:
   flutter_test:

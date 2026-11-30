@@ -28,14 +28,13 @@ class _GaleriaConvidadoScreenState extends State<GaleriaConvidadoScreen> {
     carregarFotos();
   }
 
-  // ============================================================
-  // CARREGAR FOTOS DO CONVIDADO
-  // ============================================================
-
   Future<void> carregarFotos() async {
-    if (mounted) {
-      setState(() => carregando = true);
-    }
+    if (!mounted) return;
+
+    setState(() {
+      carregando = true;
+      fotos = [];
+    });
 
     try {
       final lista = await ApiService.buscarMinhasFotosConvidado();
@@ -46,28 +45,21 @@ class _GaleriaConvidadoScreenState extends State<GaleriaConvidadoScreen> {
         fotos = lista;
         carregando = false;
       });
-
-      debugPrint('FOTOS DO CONVIDADO: ${lista.length}');
-
-      if (lista.isNotEmpty) {
-        debugPrint('PRIMEIRA FOTO: ${lista.first['url_foto']}');
-      }
-    } catch (erro) {
-      debugPrint('ERRO AO BUSCAR FOTOS: $erro');
-
+    } catch (_) {
       if (!mounted) return;
 
-      setState(() => carregando = false);
+      setState(() {
+        fotos = [];
+        carregando = false;
+      });
 
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Erro ao carregar suas fotos: $erro')),
+        const SnackBar(
+          content: Text('Não foi possível carregar as fotos da galeria.'),
+        ),
       );
     }
   }
-
-  // ============================================================
-  // SELECIONAR E ENVIAR FOTOS
-  // ============================================================
 
   Future<void> selecionarFotos() async {
     if (enviando) return;
@@ -135,10 +127,6 @@ class _GaleriaConvidadoScreenState extends State<GaleriaConvidadoScreen> {
       }
     }
   }
-
-  // ============================================================
-  // VISUALIZAR FOTO AMPLIADA
-  // ============================================================
 
   void visualizarFoto(String urlFoto) {
     if (urlFoto.isEmpty) return;
@@ -242,7 +230,7 @@ class _GaleriaConvidadoScreenState extends State<GaleriaConvidadoScreen> {
         backgroundColor: roxoEscuro,
         foregroundColor: Colors.white,
         centerTitle: true,
-        title: const Text('Minha galeria'),
+        title: const Text('Galeria do evento'),
         actions: [
           IconButton(
             tooltip: 'Atualizar galeria',
