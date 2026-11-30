@@ -15,6 +15,10 @@ const authGaleriaMiddleware = require(
     '../middlewares/authGaleriaMiddleware'
 );
 
+const authAdminMiddleware = require(
+    '../middlewares/authAdminMiddleware'
+);
+
 const {
     uploadFotosConvidado,
     uploadFotosAdministrador,
@@ -22,7 +26,8 @@ const {
 
     listarFotosConvidado,
     listarFotosAdministrador,
-    listarFotosGaleria
+    listarFotosGaleria,
+    excluirFotoAdministrador
 } = require('../controllers/fotosController');
 
 
@@ -100,6 +105,12 @@ router.get(
     '/admin/evento/:eventoId',
     authMiddleware,
     listarFotosAdministrador
+);
+
+router.delete(
+    "/admin/:eventoId/:fotoId",
+    authAdminMiddleware,
+    excluirFotoAdministrador
 );
 
 module.exports = router;

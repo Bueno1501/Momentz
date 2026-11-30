@@ -1,7 +1,7 @@
 const conexao = require("../config/db");
 const crypto = require("crypto");
 
-const { enviarArquivo, gerarUrlTemporaria } = require("../services/r2Service");
+const { enviarArquivo, gerarUrlTemporaria, excluirArquivos } = require("../services/r2Service");
 
 const consultarBanco = (sql, parametros = []) =>
   new Promise((resolve, reject) => {
@@ -462,6 +462,107 @@ const listarFotosAdministrador = async (req, res) => {
   }
 };
 
+const excluirFotoAdministrador = async (req, res) => {
+    if (req.usuario?.tipo_usuario !== "Administrador") {
+        return res.status(403).json({
+            erro: "Acesso permitido somente ao administrador."
+        });
+    }
+
+    const usuarioId = req.usuario.usuario_id;
+    const eventoId = Number(req.params.eventoId);
+    const fotoId = Number(req.params.fotoId);
+
+    if (
+        !Number.isSafeInteger(eventoId) ||
+        eventoId <= 0 ||
+        !Number.isSafeInteger(fotoId) ||
+        fotoId <= 0
+    ) {
+        return res.status(400).json({
+            erro: "Evento ou foto inválidos."
+        });
+    }
+
+    try {
+        const sqlBuscar = `
+            SELECT
+                f.foto_id,
+                f.url_foto,
+                f.evento_id
+            FROM foto f
+            INNER JOIN evento e
+                ON e.evento_id = f.evento_id
+            WHERE f.foto_id = ?
+              AND f.evento_id = ?
+              AND e.usuario_id = ?
+            LIMIT 1
+        `;
+
+        const fotos = await consultarBanco(sqlBuscar, [
+            fotoId,
+            eventoId,
+            usuarioId
+        ]);
+
+        if (fotos.length === 0) {
+            return res.status(404).json({
+                erro: "Foto não encontrada ou acesso não permitido."
+            });
+        }
+
+        const chave = fotos[0].url_foto;
+
+        if (
+            typeof chave !== "string" ||
+            !chave.startsWith(`fotos/${eventoId}/`) ||
+            chave.length <= `fotos/${eventoId}/`.length
+        ) {
+            return res.status(409).json({
+                erro: "Arquivo da foto inválido."
+            });
+        }
+
+        await excluirArquivos(chave);
+
+        const sqlExcluir = `
+            DELETE f
+            FROM foto f
+            INNER JOIN evento e
+                ON e.evento_id = f.evento_id
+            WHERE f.foto_id = ?
+              AND f.evento_id = ?
+              AND e.usuario_id = ?
+              AND f.url_foto = ?
+        `;
+
+        const resultado = await consultarBanco(sqlExcluir, [
+            fotoId,
+            eventoId,
+            usuarioId,
+            chave
+        ]);
+
+        if (resultado.affectedRows === 0) {
+            return res.status(409).json({
+                erro: "Não foi possível finalizar a exclusão."
+            });
+        }
+
+        return res.status(200).json({
+            mensagem: "Foto excluída com sucesso!",
+            foto_id: fotoId
+        });
+
+    } catch (erro) {
+        console.error("Erro ao excluir foto:", erro);
+
+        return res.status(500).json({
+            erro: "Não foi possível excluir a foto."
+        });
+    }
+};
+
 module.exports = {
   uploadFotosConvidado,
   uploadFotosAdministrador,
@@ -470,4 +571,5 @@ module.exports = {
   listarFotosConvidado,
   listarFotosAdministrador,
   listarFotosGaleria,
+  excluirFotoAdministrador
 };
