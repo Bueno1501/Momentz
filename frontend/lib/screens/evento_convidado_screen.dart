@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'cadastro_usuario_screen.dart';
 import 'galeria_convidado_screen.dart';
 import 'presentes_convidado_screen.dart';
+import '../services/api_service.dart';
 
 class EventoConvidadoScreen extends StatelessWidget {
   final Map<String, dynamic> evento;
@@ -99,14 +100,38 @@ class EventoConvidadoScreen extends StatelessWidget {
                                   icone: Icons.card_giftcard,
                                   titulo: 'Presentes',
                                   descricao: 'Confira os presentes do evento',
-                                  onTap: () {
-                                    Navigator.push(
-                                      context,
-                                      MaterialPageRoute(
-                                        builder: (_) =>
-                                            const PresentesConvidadoScreen(),
-                                      ),
-                                    );
+                                  onTap: () async {
+                                    try {
+                                      await ApiService.salvarContextoCheckout(
+                                        evento,
+                                      );
+
+                                      if (!context.mounted) return;
+
+                                      Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          settings: const RouteSettings(
+                                            name: '/presentes-convidado',
+                                          ),
+                                          builder: (_) =>
+                                              const PresentesConvidadoScreen(),
+                                        ),
+                                      );
+                                    } catch (_) {
+                                      if (!context.mounted) return;
+
+                                      ScaffoldMessenger.of(
+                                        context,
+                                      ).showSnackBar(
+                                        const SnackBar(
+                                          content: Text(
+                                            'Não foi possível acessar os presentes. '
+                                            'Verifique sua sessão.',
+                                          ),
+                                        ),
+                                      );
+                                    }
                                   },
                                 ),
 

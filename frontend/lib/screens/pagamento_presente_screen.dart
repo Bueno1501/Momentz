@@ -1,6 +1,6 @@
 import 'dart:convert';
 import 'dart:math';
-
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -48,6 +48,15 @@ class _PagamentoPresenteScreenState extends State<PagamentoPresenteScreen> {
   String? _checkoutUrl;
   int? _pagamentoId;
 
+  Timer? _timerPix;
+
+  bool _consultandoPix = false;
+  bool _pagamentoConfirmado = false;
+
+  DateTime? _inicioConsultaPix;
+
+  String _statusPix = 'Aguardando confirmação';
+
   int get _presenteId =>
       int.tryParse(widget.presente['presente_id'].toString()) ?? 0;
 
@@ -77,6 +86,7 @@ class _PagamentoPresenteScreenState extends State<PagamentoPresenteScreen> {
 
   @override
   void dispose() {
+    _timerPix?.cancel();
     _emailController.dispose();
     super.dispose();
   }
@@ -111,7 +121,11 @@ class _PagamentoPresenteScreenState extends State<PagamentoPresenteScreen> {
   }
 
   void _selecionarMetodo(MetodoPagamento metodo) {
-    if (_carregando || metodo == _metodo) return;
+    if (_carregando || _pagamentoConfirmado || metodo == _metodo) {
+      return;
+    }
+
+    _timerPix?.cancel();
 
     setState(() {
       _metodo = metodo;
@@ -121,6 +135,9 @@ class _PagamentoPresenteScreenState extends State<PagamentoPresenteScreen> {
       _pagamentoId = null;
       _chaveTentativa = null;
       _metodoTentativa = null;
+
+      _inicioConsultaPix = null;
+      _statusPix = 'Aguardando confirmação';
     });
   }
 
@@ -145,15 +162,194 @@ class _PagamentoPresenteScreenState extends State<PagamentoPresenteScreen> {
       throw Exception('O link de pagamento recebido é inválido.');
     }
 
-    final abriu = await launchUrl(
-      uri,
-      mode: LaunchMode.externalApplication,
-      webOnlyWindowName: kIsWeb ? '_self' : null,
+    if (kIsWeb) {
+      await ApiService.marcarRetornoCheckout();
+    }
+
+    try {
+      final abriu = await launchUrl(
+        uri,
+        mode: LaunchMode.externalApplication,
+        webOnlyWindowName: kIsWeb ? '_self' : null,
+      );
+
+      if (!abriu) {
+        throw Exception('Não foi possível abrir o Mercado Pago.');
+      }
+    } catch (_) {
+      if (kIsWeb) {
+        await ApiService.limparRetornoCheckout();
+      }
+
+      rethrow;
+    }
+  }
+
+  void _iniciarConsultaPix() {
+    _timerPix?.cancel();
+
+    _inicioConsultaPix = DateTime.now();
+
+    _timerPix = Timer.periodic(
+      const Duration(seconds: 5),
+      (_) => _consultarPagamentoPix(),
     );
 
-    if (!abriu) {
-      throw Exception('Não foi possível abrir o Mercado Pago.');
+    _consultarPagamentoPix();
+  }
+
+  Future<void> _consultarPagamentoPix() async {
+    final pagamentoId = _pagamentoId;
+
+    if (!mounted ||
+        _consultandoPix ||
+        _pagamentoConfirmado ||
+        _metodo != MetodoPagamento.pix ||
+        pagamentoId == null ||
+        pagamentoId <= 0) {
+      return;
     }
+
+    if (_inicioConsultaPix != null &&
+        DateTime.now().difference(_inicioConsultaPix!) >=
+            const Duration(minutes: 15)) {
+      _timerPix?.cancel();
+
+      setState(() {
+        _statusPix =
+            'Confirmação automática encerrada. '
+            'Verifique novamente o pagamento.';
+      });
+
+      return;
+    }
+
+    _consultandoPix = true;
+
+    try {
+      final resposta = await ApiService.consultarStatusPix(
+        pagamentoId: pagamentoId,
+      );
+
+      if (!mounted ||
+          _pagamentoId != pagamentoId ||
+          _metodo != MetodoPagamento.pix) {
+        return;
+      }
+
+      final status = resposta['status_pagamento']?.toString();
+
+      if (status == 'APROVADO') {
+        _timerPix?.cancel();
+
+        setState(() {
+          _pagamentoConfirmado = true;
+          _statusPix = 'Pagamento confirmado';
+        });
+
+        await _exibirPagamentoConfirmado();
+      } else if (status == 'CANCELADO') {
+        _timerPix?.cancel();
+
+        setState(() {
+          _statusPix = 'Pagamento cancelado';
+        });
+      } else {
+        setState(() {
+          _statusPix = 'Aguardando confirmação';
+        });
+      }
+    } catch (_) {
+      if (!mounted ||
+          _pagamentoId != pagamentoId ||
+          _metodo != MetodoPagamento.pix) {
+        return;
+      }
+
+      setState(() {
+        _statusPix = 'Tentando verificar o pagamento...';
+      });
+    } finally {
+      _consultandoPix = false;
+    }
+  }
+
+  Future<void> _exibirPagamentoConfirmado() async {
+    if (!mounted) return;
+
+    final rotaPagamento = ModalRoute.of(context);
+
+    if (rotaPagamento?.isCurrent != true) return;
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) {
+        Future.delayed(const Duration(seconds: 3), () {
+          if (dialogContext.mounted &&
+              ModalRoute.of(dialogContext)?.isCurrent == true) {
+            Navigator.of(dialogContext).pop();
+          }
+        });
+
+        return const PopScope(
+          canPop: false,
+          child: AlertDialog(
+            backgroundColor: Color(0xFF342039),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.all(Radius.circular(25)),
+            ),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.check_circle_rounded,
+                  color: Color(0xFF4ADE80),
+                  size: 85,
+                ),
+
+                SizedBox(height: 20),
+
+                Text(
+                  'Pagamento realizado com sucesso!',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 23,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+
+                SizedBox(height: 12),
+
+                Text(
+                  'Sua contribuição foi recebida. '
+                  'Obrigado pelo presente!',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.white70, fontSize: 16),
+                ),
+
+                SizedBox(height: 25),
+
+                CircularProgressIndicator(
+                  color: Color(0xFFDE74E9),
+                  strokeWidth: 3,
+                ),
+
+                SizedBox(height: 15),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+
+    if (!mounted || rotaPagamento?.isCurrent != true) return;
+
+    Navigator.popUntil(
+      context,
+      (rota) => rota.settings.name == '/presentes-convidado' || rota.isFirst,
+    );
   }
 
   Future<void> _iniciarPagamento() async {
@@ -200,11 +396,22 @@ class _PagamentoPresenteScreenState extends State<PagamentoPresenteScreen> {
 
         if (!mounted) return;
 
+        final pagamentoId = int.tryParse(resposta['pagamento_id'].toString());
+
+        if (pagamentoId == null || pagamentoId <= 0) {
+          throw Exception('Identificador do pagamento inválido.');
+        }
+
         setState(() {
           _codigoPix = pix['qr_code'].toString();
           _imagemPix = pix['qr_code_base64']?.toString();
-          _pagamentoId = int.tryParse(resposta['pagamento_id'].toString());
+          _pagamentoId = pagamentoId;
+
+          _pagamentoConfirmado = false;
+          _statusPix = 'Aguardando confirmação';
         });
+
+        _iniciarConsultaPix();
       } else {
         final resposta = await ApiService.criarCheckoutPresenteConvidado(
           presenteId: _presenteId,
@@ -445,7 +652,7 @@ class _PagamentoPresenteScreenState extends State<PagamentoPresenteScreen> {
               imagem,
               width: 220,
               height: 220,
-              errorBuilder: (_, __, ___) => const Icon(Icons.qr_code, size: 90),
+              errorBuilder: (_, _, _) => const Icon(Icons.qr_code, size: 90),
             ),
           ],
           const SizedBox(height: 15),
@@ -497,10 +704,19 @@ class _PagamentoPresenteScreenState extends State<PagamentoPresenteScreen> {
           ),
           const SizedBox(height: 12),
           Text(
-            'Pagamento nº ${_pagamentoId ?? "-"} • Aguardando confirmação',
+            'Pagamento nº ${_pagamentoId ?? "-"} • $_statusPix',
             textAlign: TextAlign.center,
             style: const TextStyle(color: Colors.black54),
           ),
+
+          if (!_pagamentoConfirmado && _statusPix != 'Pagamento cancelado')
+            TextButton(
+              onPressed: _iniciarConsultaPix,
+              child: const Text(
+                'Verificar pagamento novamente',
+                style: TextStyle(color: Color(0xFF50004F)),
+              ),
+            ),
         ],
       ),
     );

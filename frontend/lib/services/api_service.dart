@@ -917,6 +917,9 @@ class ApiService {
 
     final sessao = Map<String, dynamic>.from(dados['sessao']);
 
+    await _storage.delete(key: _checkoutContextKey);
+    await _storage.delete(key: _checkoutPendenteKey);
+
     await _storage.write(key: _guestAccessKey, value: sessao['access_token']);
 
     await _storage.write(key: _guestRefreshKey, value: sessao['refresh_token']);
@@ -998,6 +1001,10 @@ class ApiService {
     await _storage.delete(key: _guestEventIdKey);
 
     await _storage.delete(key: _guestEmailKey);
+
+    await _storage.delete(key: _checkoutContextKey);
+
+    await _storage.delete(key: _checkoutPendenteKey);
   }
 
   static Future<String?> obterEmailConvidado() async {
@@ -1077,6 +1084,155 @@ class ApiService {
         'idempotency_key': idempotencyKey,
       },
     );
+  }
+
+  static Future<Map<String, dynamic>> consultarStatusPix({
+    required int pagamentoId,
+  }) async {
+    if (pagamentoId <= 0) {
+      throw ArgumentError('Pagamento inválido.');
+    }
+
+    String? accessToken = await obterTokenConvidado();
+
+    if (accessToken == null || accessToken.isEmpty) {
+      throw Exception('Sessão do convidado não encontrada.');
+    }
+
+    Future<http.Response> consultar(String token) {
+      return http
+          .get(
+            Uri.parse('$baseUrl/pagamentos/pix/$pagamentoId/status'),
+            headers: {
+              'Authorization': 'Bearer $token',
+              'Accept': 'application/json',
+            },
+          )
+          .timeout(const Duration(seconds: 15));
+    }
+
+    var resposta = await consultar(accessToken);
+
+    if (resposta.statusCode == 401) {
+      accessToken = await renovarSessaoConvidado();
+
+      if (accessToken == null || accessToken.isEmpty) {
+        throw Exception('Sua sessão expirou. Acesse o evento novamente.');
+      }
+
+      resposta = await consultar(accessToken);
+    }
+
+    dynamic dados;
+
+    try {
+      dados = jsonDecode(utf8.decode(resposta.bodyBytes));
+    } catch (_) {
+      throw Exception('O servidor retornou uma resposta inválida.');
+    }
+
+    if (resposta.statusCode != 200) {
+      throw Exception(
+        dados is Map
+            ? dados['erro']?.toString() ?? 'Erro ao consultar pagamento.'
+            : 'Erro HTTP ${resposta.statusCode}.',
+      );
+    }
+
+    if (dados is! Map) {
+      throw Exception('Formato de resposta inválido.');
+    }
+
+    return Map<String, dynamic>.from(dados);
+  }
+
+  // ============================================================
+  // CONTEXTO DE RETORNO DO CHECKOUT
+  // ============================================================
+
+  static const String _checkoutContextKey = 'guest_checkout_context';
+
+  static const String _checkoutPendenteKey = 'guest_checkout_pending';
+
+  static Future<void> salvarContextoCheckout(
+    Map<String, dynamic> evento,
+  ) async {
+    final convidadoId = await _storage.read(key: _guestIdKey);
+
+    final eventoId = await _storage.read(key: _guestEventIdKey);
+
+    if (convidadoId == null || eventoId == null) {
+      throw Exception('Sessão do convidado não encontrada.');
+    }
+
+    await _storage.write(
+      key: _checkoutContextKey,
+      value: jsonEncode({
+        'convidado_id': convidadoId,
+        'evento_id': eventoId,
+        'evento': evento,
+        'api_url': baseUrl,
+      }),
+    );
+  }
+
+  static Future<void> marcarRetornoCheckout() async {
+    final evento = await recuperarContextoCheckout();
+
+    if (evento == null) {
+      throw Exception('Não foi possível recuperar o contexto do evento.');
+    }
+
+    await _storage.write(
+      key: _checkoutPendenteKey,
+      value: DateTime.now().toIso8601String(),
+    );
+  }
+
+  static Future<Map<String, dynamic>?> recuperarContextoCheckout() async {
+    final registro = await _storage.read(key: _checkoutContextKey);
+
+    if (registro == null) return null;
+
+    final convidadoId = await _storage.read(key: _guestIdKey);
+
+    final eventoId = await _storage.read(key: _guestEventIdKey);
+
+    try {
+      final dados = jsonDecode(registro);
+
+      if (dados is! Map ||
+          convidadoId == null ||
+          eventoId == null ||
+          dados['convidado_id'] != convidadoId ||
+          dados['evento_id'] != eventoId ||
+          dados['api_url'] != baseUrl ||
+          dados['evento'] is! Map) {
+        return null;
+      }
+
+      return Map<String, dynamic>.from(dados['evento']);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<bool> possuiRetornoCheckout() async {
+    final registro = await _storage.read(key: _checkoutPendenteKey);
+
+    if (registro == null) return false;
+
+    final data = DateTime.tryParse(registro);
+
+    if (data == null) return false;
+
+    final duracao = DateTime.now().difference(data);
+
+    return !duracao.isNegative && duracao <= const Duration(hours: 2);
+  }
+
+  static Future<void> limparRetornoCheckout() async {
+    await _storage.delete(key: _checkoutPendenteKey);
   }
 
   static Future<Map<String, dynamic>> criarCheckoutPresenteConvidado({
