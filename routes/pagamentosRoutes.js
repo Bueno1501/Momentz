@@ -16,7 +16,8 @@ const {
 } = require('../controllers/pagamentosController');
 
 const {
-  criarPagamentoPix
+  criarPagamentoPix,
+  consultarStatusPix
 } = require('../controllers/pagamentoPixController');
 
 const {
@@ -47,6 +48,11 @@ router.post(
   reconciliarPagamento
 );
 
+router.get(
+  '/pix/:pagamentoId/status',
+  authConvidadoMiddleware,
+  consultarStatusPix
+);
 
 router.post(
   '/webhook',

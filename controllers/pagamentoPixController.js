@@ -311,6 +311,75 @@ const criarPagamentoPix = async (req, res) => {
   }
 };
 
+
+const consultarStatusPix = async (req, res) => {
+  const eventoId = req.convidado?.evento_id;
+  const convidadoId = req.convidado?.convidado_id;
+  const pagamentoId = Number(req.params.pagamentoId);
+
+  res.set("Cache-Control", "no-store");
+
+  if (!eventoId || !convidadoId) {
+    return res.status(401).json({
+      erro: "Sessão do convidado inválida.",
+    });
+  }
+
+  if (!Number.isSafeInteger(pagamentoId) || pagamentoId <= 0) {
+    return res.status(400).json({
+      erro: "Identificador do pagamento inválido.",
+    });
+  }
+
+  try {
+    const registros = await consultarBanco(
+      `
+      SELECT
+        pg.pagamento_id,
+        pg.status_pagamento,
+        pg.valor_pagamento
+      FROM pagamento pg
+      INNER JOIN presente p
+        ON p.presente_id = pg.presente_id
+      INNER JOIN convidado c
+        ON c.convidado_id = pg.convidado_id
+        AND c.evento_id = p.evento_id
+      WHERE pg.pagamento_id = ?
+        AND pg.convidado_id = ?
+        AND p.evento_id = ?
+        AND pg.gateway_pagamento = 'MERCADO_PAGO'
+        AND pg.mp_preference_id IS NULL
+        AND pg.mp_payment_id IS NOT NULL
+        AND CHAR_LENGTH(pg.external_reference) = 36
+      LIMIT 1
+      `,
+      [pagamentoId, convidadoId, eventoId],
+    );
+
+    if (!registros.length) {
+      return res.status(404).json({
+        erro: "Pagamento Pix não encontrado.",
+      });
+    }
+
+    const pagamento = registros[0];
+
+    return res.status(200).json({
+      pagamento_id: pagamento.pagamento_id,
+      status_pagamento: pagamento.status_pagamento,
+      valor: Number(pagamento.valor_pagamento),
+    });
+  } catch (erro) {
+    console.error("Erro ao consultar pagamento Pix:", erro.message);
+
+    return res.status(500).json({
+      erro: "Não foi possível consultar o pagamento Pix.",
+    });
+  }
+};
+
 module.exports = {
   criarPagamentoPix,
+  consultarStatusPix,
+
 };
