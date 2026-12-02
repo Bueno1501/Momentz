@@ -1,5 +1,5 @@
 const conexao = require("../config/db");
-
+const mysql = require("mysql2/promise");
 const crypto = require("crypto");
 
 const { enviarCodigoVerificacao } = require("../services/emailServices");
@@ -298,7 +298,7 @@ const responderConvite = (req, res) => {
   });
 };
 
-const cadastrarConvidadoPublico = (req, res) => {
+const cadastrarConvidadoPublico = async (req, res) => {
   const { token } = req.params;
 
   const {
@@ -309,11 +309,54 @@ const cadastrarConvidadoPublico = (req, res) => {
     criancas_4_7 = 0,
     acompanhantes_8_mais = 0,
     status_confirmacao,
-  } = req.body;
+  } = req.body || {};
 
-  if (!nome || !email || !telefone) {
+  if (
+    typeof nome !== "string" ||
+    typeof email !== "string" ||
+    typeof telefone !== "string" ||
+    !nome.trim() ||
+    !email.trim() ||
+    !telefone.trim()
+  ) {
     return res.status(400).json({
-      erro: "Informe nome, email e telefone.",
+      erro: "Informe nome, e-mail e telefone.",
+    });
+  }
+
+  const nomeLimpo = nome.normalize("NFC").trim().replace(/\s+/g, " ");
+
+  const emailLimpo = email.trim().toLowerCase();
+  const telefoneLimpo = telefone.trim();
+
+  const quantidadeLetras = (nomeLimpo.match(/\p{L}/gu) || []).length;
+
+  const nomeValido = /^\p{L}+(?:[ '’-]\p{L}+)*$/u.test(nomeLimpo);
+
+  if (
+    nomeLimpo.length > 80 ||
+    quantidadeLetras < 5 ||
+    !nomeValido ||
+    !nomeLimpo.includes(" ")
+  ) {
+    return res.status(400).json({
+      codigo: "NOME_INVALIDO",
+      erro: "Informe seu nome completo com pelo menos 5 letras, sem números ou caracteres inválidos.",
+    });
+  }
+
+  if (
+    emailLimpo.length > 100 ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailLimpo)
+  ) {
+    return res.status(400).json({
+      erro: "Informe um e-mail válido.",
+    });
+  }
+
+  if (telefoneLimpo.length > 20) {
+    return res.status(400).json({
+      erro: "Informe um telefone válido.",
     });
   }
 
@@ -325,14 +368,18 @@ const cadastrarConvidadoPublico = (req, res) => {
 
   const faixas = [criancas_0_3, criancas_4_7, acompanhantes_8_mais];
 
-  const quantidadeValidas = faixas.every(
+  const quantidadesValidas = faixas.every(
     (quantidade) =>
-      Number.isInteger(Number(quantidade)) && Number(quantidade) >= 0,
+      (typeof quantidade === "number" ||
+        (typeof quantidade === "string" && /^\d+$/.test(quantidade))) &&
+      Number.isInteger(Number(quantidade)) &&
+      Number(quantidade) >= 0 &&
+      Number(quantidade) <= 2147483647,
   );
 
-  if (!quantidadeValidas) {
+  if (!quantidadesValidas) {
     return res.status(400).json({
-      erro: "As quantidades devem ser númerps inteiros não negativos.",
+      erro: "As quantidades devem ser números inteiros não negativos.",
     });
   }
 
@@ -341,19 +388,32 @@ const cadastrarConvidadoPublico = (req, res) => {
     0,
   );
 
-  const sqlEvento = `
+  if (totalAcompanhantes > 2147483647) {
+    return res.status(400).json({
+      erro: "Quantidade de acompanhantes inválida.",
+    });
+  }
+
+  let conexaoConvite;
+  let nomeBloqueio;
+  let bloqueioObtido = false;
+
+  try {
+    conexaoConvite = await mysql.createConnection({
+      host: process.env.DB_HOST,
+      user: process.env.DB_USER,
+      password: process.env.DB_PASSWORD,
+      database: process.env.DB_NAME,
+    });
+
+    const [eventos] = await conexaoConvite.execute(
+      `
         SELECT evento_id, usuario_id
         FROM evento
         WHERE token_convite = ?
-    `;
-
-  conexao.query(sqlEvento, [token], (erro, eventos) => {
-    if (erro) {
-      console.log(erro);
-      return res.status(500).json({
-        erro: "Erro ao localizar o evento.",
-      });
-    }
+      `,
+      [token],
+    );
 
     if (eventos.length === 0) {
       return res.status(404).json({
@@ -363,53 +423,166 @@ const cadastrarConvidadoPublico = (req, res) => {
 
     const evento = eventos[0];
 
-    const sqlConvidado = `
+    nomeBloqueio = `momentz:convite:${evento.evento_id}`;
+
+    const [resultadoBloqueio] = await conexaoConvite.execute(
+      "SELECT GET_LOCK(?, 5) AS bloqueado",
+      [nomeBloqueio],
+    );
+
+    bloqueioObtido = Number(resultadoBloqueio[0].bloqueado) === 1;
+
+    if (!bloqueioObtido) {
+      return res.status(503).json({
+        erro: "Não foi possível registrar sua resposta agora. Tente novamente.",
+      });
+    }
+    const [convidados] = await conexaoConvite.execute(
+      `
+        SELECT
+          convidado_id,
+          status_confirmacao
+        FROM convidado
+        WHERE evento_id = ?
+          AND LOWER(TRIM(email)) = ?
+        ORDER BY convidado_id
+      `,
+      [evento.evento_id, emailLimpo],
+    );
+
+    const jaConfirmado = convidados.some(
+      (convidado) => convidado.status_confirmacao === "CONFIRMADO",
+    );
+
+    if (jaConfirmado) {
+      return res.status(409).json({
+        codigo: "EMAIL_JA_CONFIRMADO",
+        erro: "Este e-mail já confirmou presença neste evento.",
+      });
+    }
+
+    if (convidados.length > 1) {
+      return res.status(409).json({
+        codigo: "CADASTRO_DUPLICADO",
+        erro: "Existe mais de um cadastro para este e-mail. Entre em contato com o organizador do evento.",
+      });
+    }
+
+    let convidadoId;
+
+    if (convidados.length === 1) {
+      convidadoId = convidados[0].convidado_id;
+
+      const [resultadoAtualizacao] = await conexaoConvite.execute(
+        `
+            UPDATE convidado
+            SET
+              nome = ?,
+              email = ?,
+              telefone = ?,
+              usuario_id = ?,
+              status_confirmacao = ?,
+              quantidade_acompanhantes = ?,
+              criancas_0_3 = ?,
+              criancas_4_7 = ?,
+              acompanhantes_8_mais = ?
+            WHERE convidado_id = ?
+              AND evento_id = ?
+              AND (
+                status_confirmacao IS NULL
+                OR status_confirmacao <> 'CONFIRMADO'
+              )
+          `,
+        [
+          nomeLimpo,
+          emailLimpo,
+          telefoneLimpo,
+          evento.usuario_id,
+          status_confirmacao,
+          totalAcompanhantes,
+          Number(criancas_0_3),
+          Number(criancas_4_7),
+          Number(acompanhantes_8_mais),
+          convidadoId,
+          evento.evento_id,
+        ],
+      );
+
+      if (resultadoAtualizacao.affectedRows === 0) {
+        return res.status(409).json({
+          erro: "O cadastro foi alterado. Atualize a página e tente novamente.",
+        });
+      }
+    } else {
+      const [resultadoInsert] = await conexaoConvite.execute(
+        `
             INSERT INTO convidado (
-                nome,
-                email,
-                telefone,
-                evento_id,
-                usuario_id,
-                status_confirmacao,
-                quantidade_acompanhantes,
-                criancas_0_3,
-                criancas_4_7,
-                acompanhantes_8_mais
+              nome,
+              email,
+              telefone,
+              evento_id,
+              usuario_id,
+              status_confirmacao,
+              quantidade_acompanhantes,
+              criancas_0_3,
+              criancas_4_7,
+              acompanhantes_8_mais
             )
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `;
-
-    conexao.query(
-      sqlConvidado,
-      [
-        nome.trim(),
-        email.trim(),
-        telefone.trim(),
-        evento.evento_id,
-        evento.usuario_id,
-        status_confirmacao,
-        totalAcompanhantes,
-        Number(criancas_0_3),
-        Number(criancas_4_7),
-        Number(acompanhantes_8_mais),
-      ],
-      (erroInsert, resultado) => {
-        if (erroInsert) {
-          console.log(erroInsert);
-          return res.status(500).json({
-            erro: "Erro ao registrar sua resposta.",
-          });
-        }
-
-        return res.status(201).json({
-          mensagem: "Resposta registrada com sucesso!",
-          convidado_id: resultado.insertId,
+          `,
+        [
+          nomeLimpo,
+          emailLimpo,
+          telefoneLimpo,
+          evento.evento_id,
+          evento.usuario_id,
           status_confirmacao,
-          quantidade_acompanhantes: totalAcompanhantes,
-        });
-      },
+          totalAcompanhantes,
+          Number(criancas_0_3),
+          Number(criancas_4_7),
+          Number(acompanhantes_8_mais),
+        ],
+      );
+
+      convidadoId = resultadoInsert.insertId;
+    }
+
+    return res.status(201).json({
+      mensagem: "Resposta registrada com sucesso!",
+      convidado_id: convidadoId,
+      status_confirmacao,
+      quantidade_acompanhantes: totalAcompanhantes,
+    });
+  } catch (erro) {
+    console.error(
+      "Erro ao registrar resposta do convite:",
+      erro.code || erro.message,
     );
-  });
+
+    return res.status(500).json({
+      erro: "Erro ao registrar sua resposta.",
+    });
+  } finally {
+    if (conexaoConvite) {
+      try {
+        if (bloqueioObtido) {
+          await conexaoConvite.execute("SELECT RELEASE_LOCK(?)", [
+            nomeBloqueio,
+          ]);
+        }
+      } catch (erro) {
+        console.error("Erro ao liberar bloqueio do convite:", erro.message);
+      } finally {
+        try {
+          await conexaoConvite.end();
+        } catch (erro) {
+          conexaoConvite.destroy();
+
+          console.error("Erro ao encerrar conexão do convite:", erro.message);
+        }
+      }
+    }
+  }
 };
 
 const enviarCodigoConvidado = (req, res) => {
