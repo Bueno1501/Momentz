@@ -297,8 +297,89 @@ const editarFornecedor = (req, res) => {
   });
 };
 
+const excluirFornecedor = (req, res) => {
+  if (req.usuario.tipo_usuario !== "Administrador") {
+    return res.status(403).json({
+      erro: "Acesso permitido somente ao administrador.",
+    });
+  }
+
+  const fornecedorId = Number(req.params.fornecedorId);
+  const eventoId = Number(req.params.eventoId);
+  const usuarioId = req.usuario.usuario_id;
+
+  if (
+    !Number.isSafeInteger(fornecedorId) ||
+    fornecedorId <= 0 ||
+    !Number.isSafeInteger(eventoId) ||
+    eventoId <= 0
+  ) {
+    return res.status(400).json({
+      erro: "Fornecedor ou evento inválido.",
+    });
+  }
+
+  verificarEventoAdministrador(usuarioId, eventoId, (erro, eventoValidado) => {
+    if (erro) {
+      console.error(erro);
+
+      return res.status(500).json({
+        erro: "Erro ao validar evento.",
+      });
+    }
+
+    if (!eventoValidado) {
+      return res.status(403).json({
+        erro: "Evento não encontrado ou não pertence ao administrador.",
+      });
+    }
+
+    const sql = `
+        DELETE f
+        FROM fornecedor AS f
+        INNER JOIN evento AS e
+          ON f.evento_id = e.evento_id
+        WHERE f.fornecedor_id = ?
+          AND f.evento_id = ?
+          AND e.usuario_id = ?
+      `;
+
+    conexao.query(
+      sql,
+      [fornecedorId, eventoValidado, usuarioId],
+      (erro, resultado) => {
+        if (erro) {
+          console.error(erro);
+
+          if (erro.code === "ER_ROW_IS_REFERENCED_2") {
+            return res.status(409).json({
+              erro: "O fornecedor possui registros vinculados.",
+            });
+          }
+
+          return res.status(500).json({
+            erro: "Erro ao excluir fornecedor.",
+          });
+        }
+
+        if (resultado.affectedRows === 0) {
+          return res.status(404).json({
+            erro: "Fornecedor não encontrado neste evento.",
+          });
+        }
+
+        return res.status(200).json({
+          mensagem: "Fornecedor excluído com sucesso!",
+          fornecedor_id: fornecedorId,
+        });
+      },
+    );
+  });
+};
+
 module.exports = {
   cadastrarFornecedor,
   listarFornecedoresEvento,
-  editarFornecedor
+  editarFornecedor,
+  excluirFornecedor,
 };
