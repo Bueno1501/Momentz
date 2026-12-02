@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:flutter/services.dart';
 import 'package:frontend/services/api_service.dart';
 import 'package:frontend/widgets/page_container.dart';
@@ -21,6 +22,28 @@ class _FornecedoresScreenState extends State<FornecedoresScreen> {
   final emailController = TextEditingController();
   final valorController = TextEditingController();
   final observacaoController = TextEditingController();
+
+  final editarNomeController = TextEditingController();
+  final editarCategoriaController = TextEditingController();
+  final editarTelefoneController = TextEditingController();
+  final editarEmailController = TextEditingController();
+  final editarValorController = TextEditingController();
+  final editarObservacaoController = TextEditingController();
+
+  bool editando = false;
+  bool excluindo = false;
+
+  final editarTelefoneMask = MaskTextInputFormatter(
+    mask: '(##) #####-####',
+    filter: {"#": RegExp(r'[0-9]')},
+  );
+
+  final editarValorFormatter = CurrencyTextInputFormatter.currency(
+    locale: 'pt_BR',
+    decimalDigits: 2,
+    symbol: 'R\$',
+    enableNegative: false,
+  );
 
   String? erroNome;
   String? erroCategoria;
@@ -47,7 +70,6 @@ class _FornecedoresScreenState extends State<FornecedoresScreen> {
   static const Color roxoEscuro = Color(0xFF21002E);
   static const Color roxoMedio = Color(0xFF49105F);
   static const Color magenta = Color(0xFFD000C8);
-  static const Color lilas = Color(0xFFF3DDF8);
   static const Color textoRoxo = Color(0xFF351044);
 
   @override
@@ -64,6 +86,14 @@ class _FornecedoresScreenState extends State<FornecedoresScreen> {
     emailController.dispose();
     valorController.dispose();
     observacaoController.dispose();
+
+    editarNomeController.dispose();
+    editarCategoriaController.dispose();
+    editarTelefoneController.dispose();
+    editarEmailController.dispose();
+    editarValorController.dispose();
+    editarObservacaoController.dispose();
+
     super.dispose();
   }
 
@@ -199,6 +229,535 @@ class _FornecedoresScreenState extends State<FornecedoresScreen> {
     }
   }
 
+  Future<void> exibirAlertaSucesso({
+    required String titulo,
+    required String mensagem,
+  }) async {
+    if (!mounted) return;
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) {
+        return AlertDialog(
+          backgroundColor: const Color(0xFFFFFBFF),
+          surfaceTintColor: Colors.transparent,
+          scrollable: true,
+
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(24),
+          ),
+
+          icon: const Icon(
+            Icons.check_circle_outline_rounded,
+            color: Color(0xFF249B52),
+            size: 70,
+          ),
+
+          title: Text(
+            titulo,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: textoRoxo,
+              fontSize: 22,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+
+          content: SizedBox(
+            width: 280,
+            child: Text(
+              mensagem,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: roxoMedio, fontSize: 15),
+            ),
+          ),
+
+          actionsAlignment: MainAxisAlignment.center,
+
+          actions: [
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: magenta,
+                foregroundColor: Colors.white,
+                minimumSize: const Size(160, 45),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              onPressed: () {
+                Navigator.pop(dialogContext);
+              },
+              child: const Text(
+                'OK',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Future<void> excluirFornecedor(dynamic fornecedor) async {
+    if (excluindo || editando || cadastrando) return;
+
+    final fornecedorId = int.tryParse(fornecedor['fornecedor_id'].toString());
+
+    final eventoId = widget.eventoId;
+
+    if (fornecedorId == null || fornecedorId <= 0) return;
+
+    final nome = fornecedor['nome']?.toString() ?? 'Fornecedor';
+    final valor = formatarValor(fornecedor['valor']);
+
+    setState(() {
+      excluindo = true;
+    });
+
+    try {
+      final confirmar = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+
+        builder: (dialogContext) {
+          return AlertDialog(
+            backgroundColor: const Color(0xFFFFFBFF),
+            surfaceTintColor: Colors.transparent,
+            scrollable: true,
+
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(24),
+            ),
+
+            icon: const Icon(
+              Icons.warning_amber_rounded,
+              color: Color(0xFFD32F2F),
+              size: 65,
+            ),
+
+            title: const Text(
+              'Excluir fornecedor?',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: textoRoxo,
+                fontWeight: FontWeight.bold,
+                fontSize: 22,
+              ),
+            ),
+
+            content: SizedBox(
+              width: 300,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Deseja realmente excluir $nome?',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: textoRoxo,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+
+                  const SizedBox(height: 16),
+
+                  Text(
+                    'O valor de $valor será retirado '
+                    'dos gastos do evento.',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: roxoMedio, fontSize: 14),
+                  ),
+
+                  const SizedBox(height: 16),
+
+                  const Text(
+                    'Esta ação não poderá ser desfeita.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: Color(0xFFD32F2F),
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            actionsAlignment: MainAxisAlignment.center,
+
+            actions: [
+              TextButton(
+                onPressed: () {
+                  Navigator.pop(dialogContext, false);
+                },
+                child: const Text(
+                  'Cancelar',
+                  style: TextStyle(
+                    color: textoRoxo,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFFD32F2F),
+                  foregroundColor: Colors.white,
+                  minimumSize: const Size(110, 45),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+
+                onPressed: () {
+                  Navigator.pop(dialogContext, true);
+                },
+
+                child: const Text(
+                  'Excluir',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
+              ),
+            ],
+          );
+        },
+      );
+
+      if (!mounted || confirmar != true) return;
+
+      if (widget.eventoId != eventoId) return;
+
+      await ApiService.excluirFornecedor(
+        fornecedorId: fornecedorId,
+        eventoId: eventoId,
+      );
+
+      if (!mounted) return;
+
+      await carregarFornecedores();
+
+      if (!mounted) return;
+
+      await exibirAlertaSucesso(
+        titulo: 'Fornecedor excluído!',
+        mensagem:
+            'O fornecedor foi excluído com sucesso. '
+            'Seu valor não será mais considerado '
+            'nos gastos do evento.',
+      );
+    } catch (e) {
+      if (!mounted) return;
+
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) {
+          return AlertDialog(
+            backgroundColor: const Color(0xFFFFFBFF),
+            surfaceTintColor: Colors.transparent,
+            scrollable: true,
+
+            icon: const Icon(
+              Icons.error_outline_rounded,
+              color: Color(0xFFD32F2F),
+              size: 60,
+            ),
+
+            title: const Text(
+              'Não foi possível excluir',
+              style: TextStyle(color: textoRoxo, fontWeight: FontWeight.bold),
+            ),
+
+            content: Text(
+              e.toString().replaceFirst('Exception: ', ''),
+              style: const TextStyle(color: roxoMedio),
+            ),
+
+            actionsAlignment: MainAxisAlignment.center,
+
+            actions: [
+              TextButton(
+                onPressed: () {
+                  Navigator.pop(dialogContext);
+                },
+                child: const Text('OK', style: TextStyle(color: textoRoxo)),
+              ),
+            ],
+          );
+        },
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          excluindo = false;
+        });
+      }
+    }
+  }
+
+  Future<void> editarFornecedor(dynamic fornecedor) async {
+    if (excluindo || editando || cadastrando) return;
+
+    final fornecedorId = int.tryParse(fornecedor['fornecedor_id'].toString());
+
+    if (fornecedorId == null || fornecedorId <= 0) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Fornecedor inválido.')));
+      return;
+    }
+
+    final eventoId = widget.eventoId;
+
+    editarNomeController.text = fornecedor['nome']?.toString() ?? '';
+
+    editarCategoriaController.text = fornecedor['categoria']?.toString() ?? '';
+
+    editarTelefoneMask.clear();
+
+    editarTelefoneController.text = editarTelefoneMask.maskText(
+      fornecedor['telefone']?.toString() ?? '',
+    );
+
+    editarEmailController.text = fornecedor['email']?.toString() ?? '';
+
+    editarObservacaoController.text =
+        fornecedor['observacao']?.toString() ?? '';
+
+    final valorAtual = double.tryParse(fornecedor['valor'].toString());
+
+    editarValorController.text = valorAtual == null
+        ? ''
+        : editarValorFormatter.formatDouble(valorAtual);
+
+    String? mensagemErro;
+
+    setState(() {
+      editando = true;
+    });
+
+    try {
+      final confirmar = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+
+        builder: (dialogContext) {
+          return StatefulBuilder(
+            builder: (context, atualizarDialogo) {
+              return AlertDialog(
+                backgroundColor: const Color(0xFFFFFBFF),
+                surfaceTintColor: Colors.transparent,
+                scrollable: true,
+
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(22),
+                ),
+
+                title: const Text(
+                  'Editar fornecedor',
+                  style: TextStyle(
+                    color: textoRoxo,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+
+                content: SizedBox(
+                  width: 450,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+
+                    children: [
+                      campoFormulario(
+                        controller: editarNomeController,
+                        titulo: 'Nome do fornecedor',
+                        icone: Icons.person_outline_rounded,
+                      ),
+
+                      const SizedBox(height: 12),
+
+                      campoFormulario(
+                        controller: editarCategoriaController,
+                        titulo: 'Categoria',
+                        icone: Icons.grid_view_rounded,
+                      ),
+
+                      const SizedBox(height: 12),
+
+                      campoFormulario(
+                        controller: editarTelefoneController,
+                        titulo: 'Telefone',
+                        icone: Icons.phone_outlined,
+                        tipoTeclado: TextInputType.phone,
+                        formatadores: [editarTelefoneMask],
+                      ),
+
+                      const SizedBox(height: 12),
+
+                      campoFormulario(
+                        controller: editarEmailController,
+                        titulo: 'E-mail',
+                        icone: Icons.mail_outline_rounded,
+                        tipoTeclado: TextInputType.emailAddress,
+                      ),
+
+                      const SizedBox(height: 12),
+
+                      campoFormulario(
+                        controller: editarValorController,
+                        titulo: 'Valor',
+                        icone: Icons.payments_outlined,
+                        tipoTeclado: TextInputType.number,
+                        formatadores: [editarValorFormatter],
+                      ),
+
+                      const SizedBox(height: 12),
+
+                      campoFormulario(
+                        controller: editarObservacaoController,
+                        titulo: 'Observação (opcional)',
+                        icone: Icons.chat_bubble_outline_rounded,
+                        maxLinhas: 2,
+                      ),
+
+                      const SizedBox(height: 16),
+
+                      const Text(
+                        'O valor atualizado será considerado '
+                        'automaticamente no orçamento do evento.',
+                        style: TextStyle(color: roxoMedio, fontSize: 12),
+                      ),
+
+                      if (mensagemErro != null) ...[
+                        const SizedBox(height: 12),
+                        Text(
+                          mensagemErro!,
+                          style: const TextStyle(
+                            color: Colors.red,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+
+                actions: [
+                  TextButton(
+                    onPressed: () {
+                      Navigator.pop(dialogContext, false);
+                    },
+                    child: const Text(
+                      'Cancelar',
+                      style: TextStyle(color: textoRoxo),
+                    ),
+                  ),
+
+                  ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: magenta,
+                      foregroundColor: Colors.white,
+                    ),
+
+                    onPressed: () {
+                      String? erroValidacao;
+
+                      final telefoneLimpo = editarTelefoneController.text
+                          .replaceAll(RegExp(r'\D'), '');
+
+                      final emailRegex = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$');
+
+                      final valorTexto = editarValorController.text.trim();
+
+                      final valor = double.tryParse(
+                        valorTexto
+                            .replaceAll(RegExp(r'[^0-9,-]'), '')
+                            .replaceAll(',', '.'),
+                      );
+
+                      if (editarNomeController.text.trim().isEmpty ||
+                          editarCategoriaController.text.trim().isEmpty) {
+                        erroValidacao = 'Preencha os campos obrigatórios.';
+                      } else if (telefoneLimpo.length != 11) {
+                        erroValidacao = 'Informe um telefone válido.';
+                      } else if (!emailRegex.hasMatch(
+                        editarEmailController.text.trim(),
+                      )) {
+                        erroValidacao = 'Informe um e-mail válido.';
+                      } else if (valor == null ||
+                          !valor.isFinite ||
+                          valor < 0) {
+                        erroValidacao = 'Informe um valor válido.';
+                      }
+
+                      if (erroValidacao != null) {
+                        atualizarDialogo(() {
+                          mensagemErro = erroValidacao;
+                        });
+                        return;
+                      }
+
+                      Navigator.pop(dialogContext, true);
+                    },
+
+                    child: const Text('Salvar alterações'),
+                  ),
+                ],
+              );
+            },
+          );
+        },
+      );
+
+      if (!mounted || confirmar != true) return;
+
+      if (widget.eventoId != eventoId) return;
+
+      final valor = double.parse(
+        editarValorController.text
+            .replaceAll(RegExp(r'[^0-9,-]'), '')
+            .replaceAll(',', '.'),
+      );
+
+      await ApiService.editarFornecedor(
+        fornecedorId: fornecedorId,
+        eventoId: eventoId,
+        nome: editarNomeController.text.trim(),
+        categoria: editarCategoriaController.text.trim(),
+        telefone: editarTelefoneController.text,
+        email: editarEmailController.text.trim(),
+        valor: valor,
+        observacao: editarObservacaoController.text.trim(),
+      );
+
+      if (!mounted) return;
+
+      await carregarFornecedores();
+
+      if (!mounted) return;
+
+      await exibirAlertaSucesso(
+        titulo: 'Fornecedor atualizado!',
+        mensagem:
+            'As alterações foram salvas com sucesso. '
+            'Os novos valores serão considerados no orçamento.',
+      );
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Não foi possível atualizar o fornecedor: $e')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          editando = false;
+        });
+      }
+    }
+  }
+
   IconData iconeCategoria(String? categoria) {
     final texto = (categoria ?? '').toString().toLowerCase();
 
@@ -232,7 +791,11 @@ class _FornecedoresScreenState extends State<FornecedoresScreen> {
   String formatarValor(dynamic valor) {
     final numero = double.tryParse(valor.toString()) ?? 0;
 
-    return 'R\$ ${numero.toStringAsFixed(2).replaceAll('.', ',')}';
+    return NumberFormat.currency(
+      locale: 'pt_BR',
+      symbol: 'R\$',
+      decimalDigits: 2,
+    ).format(numero);
   }
 
   Widget campoFormulario({
@@ -436,13 +999,56 @@ class _FornecedoresScreenState extends State<FornecedoresScreen> {
               color: const Color(0xFFF0D5F6),
               borderRadius: BorderRadius.circular(13),
             ),
-            child: Text(
-              formatarValor(valor),
-              style: const TextStyle(
-                color: roxoMedio,
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
-              ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  formatarValor(valor),
+                  style: const TextStyle(
+                    color: roxoMedio,
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+
+                const SizedBox(width: 6),
+
+                // BOTÃO DE EDITAR
+                IconButton(
+                  tooltip: 'Editar fornecedor',
+                  onPressed: excluindo || editando || cadastrando
+                      ? null
+                      : () => editarFornecedor(fornecedor),
+                  icon: const Icon(
+                    Icons.edit_outlined,
+                    color: roxoMedio,
+                    size: 20,
+                  ),
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(
+                    minWidth: 32,
+                    minHeight: 32,
+                  ),
+                ),
+
+                const SizedBox(width: 4),
+
+                // BOTÃO DE EXCLUIR
+                IconButton(
+                  tooltip: 'Excluir fornecedor',
+                  onPressed: excluindo || editando || cadastrando
+                      ? null
+                      : () => excluirFornecedor(fornecedor),
+                  icon: const Icon(Icons.delete_outline_rounded),
+                  iconSize: 22,
+                  color: const Color(0xFFD32F2F),
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(
+                    minWidth: 32,
+                    minHeight: 32,
+                  ),
+                ),
+              ],
             ),
           ),
         ],

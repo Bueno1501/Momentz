@@ -78,15 +78,21 @@ class _OrcamentoScreenState extends State<OrcamentoScreen> {
     }
   }
 
-  Future alterarOrcamento() async {
-    final editarController = TextEditingController(
-      text: dados['orcamento_total'].toString(),
-    );
+  Future<void> alterarOrcamento() async {
+    final valorAtual =
+        double.tryParse(dados['orcamento_total'].toString()) ?? 0.0;
 
-    final salvar = await showDialog<bool>(
+    orcamentoController.text = valorFormatter.formatDouble(valorAtual);
+
+    final novoValor = await showDialog<double>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: const Color(0xFFFFFBFF),
+        surfaceTintColor: Colors.transparent,
+        scrollable: true,
+
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+
         title: const Text(
           'Alterar orçamento',
           style: TextStyle(
@@ -94,34 +100,63 @@ class _OrcamentoScreenState extends State<OrcamentoScreen> {
             fontWeight: FontWeight.bold,
           ),
         ),
+
         content: TextField(
-          controller: editarController,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          controller: orcamentoController,
+          keyboardType: TextInputType.number,
+          inputFormatters: [valorFormatter],
+
+          style: const TextStyle(
+            color: Color(0xFF350B42),
+            fontSize: 18,
+            fontWeight: FontWeight.w600,
+          ),
+
+          cursorColor: const Color(0xFFC019C9),
+
           decoration: InputDecoration(
             labelText: 'Novo orçamento',
-            hintText: 'Ex: 1500.00',
+            hintText: 'R\$ 0,00',
+
+            labelStyle: const TextStyle(color: Color(0xFF570B68)),
+
+            hintStyle: const TextStyle(color: Color(0xFF805488)),
+
+            filled: true,
+            fillColor: const Color(0xFFF5EAF8),
+
             prefixIcon: const Icon(
-              Icons.attach_money,
+              Icons.account_balance_wallet_outlined,
               color: Color(0xFFC019C9),
             ),
+
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: const BorderSide(color: Color(0xFFD9B9E4)),
+            ),
+
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12),
               borderSide: const BorderSide(color: Color(0xFFC019C9), width: 2),
             ),
+
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
           ),
         ),
+
         actionsAlignment: MainAxisAlignment.center,
+
         actions: [
           TextButton(
             onPressed: () {
-              Navigator.pop(context, false);
+              Navigator.pop(dialogContext);
             },
             child: const Text(
               'Cancelar',
               style: TextStyle(color: Color(0xFF350B42)),
             ),
           ),
+
           ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFFC019C9),
@@ -131,45 +166,36 @@ class _OrcamentoScreenState extends State<OrcamentoScreen> {
                 borderRadius: BorderRadius.circular(10),
               ),
             ),
+
             onPressed: () {
-              Navigator.pop(context, true);
+              final texto = orcamentoController.text.trim();
+
+              final valor = texto.isEmpty
+                  ? -1.0
+                  : valorFormatter.getUnformattedValue().toDouble();
+
+              if (!valor.isFinite || valor < 0) {
+                return;
+              }
+
+              Navigator.pop(dialogContext, valor);
             },
+
             child: const Text('Salvar'),
           ),
         ],
       ),
     );
 
-    if (salvar != true) {
-      editarController.dispose();
-      return;
-    }
-
-    double novoValor;
-
-    try {
-      novoValor = double.parse(
-        editarController.text.replaceAll(',', '.').trim(),
-      );
-    } catch (_) {
-      editarController.dispose();
-
-      if (!mounted) return;
-
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Digite um valor válido.')));
-
-      return;
-    }
-
-    editarController.dispose();
+    if (!mounted || novoValor == null) return;
 
     try {
       await ApiService.atualizarOrcamento(
         eventoId: widget.eventoId,
         orcamento: novoValor,
       );
+
+      if (!mounted) return;
 
       await carregarOrcamento();
 

@@ -631,10 +631,27 @@ class _DetalhesPresenteConvidadoScreenState
                         controller: mensagemController,
                         maxLength: 300,
                         maxLines: 4,
+
+                        style: const TextStyle(color: roxoEscuro, fontSize: 15),
+
+                        cursorColor: roxo,
+
                         decoration: InputDecoration(
                           hintText: 'Escreva uma mensagem especial...',
+
+                          hintStyle: const TextStyle(
+                            color: Color(0xFF805478),
+                            fontSize: 14,
+                          ),
+
+                          counterStyle: const TextStyle(
+                            color: roxo,
+                            fontSize: 12,
+                          ),
+
                           filled: true,
                           fillColor: const Color(0xFFFCE4F8),
+
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(16),
                             borderSide: BorderSide.none,

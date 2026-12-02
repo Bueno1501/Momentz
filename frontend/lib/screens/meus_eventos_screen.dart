@@ -306,12 +306,12 @@ class _MeusEventosScreenState extends State<MeusEventosScreen> {
         color: const Color(0xFF28143E),
         borderRadius: BorderRadius.circular(22),
         border: Border.all(
-          color: selecionado ? magenta : lilas.withOpacity(0.22),
+          color: selecionado ? magenta : lilas.withValues(alpha: 0.22),
           width: selecionado ? 2 : 1,
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.20),
+            color: Colors.black.withValues(alpha: 0.20),
             blurRadius: 15,
             offset: const Offset(0, 7),
           ),

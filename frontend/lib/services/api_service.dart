@@ -103,6 +103,99 @@ class ApiService {
     throw Exception(dados['erro'] ?? 'Erro ao buscar fornecedores.');
   }
 
+  static Future<Map<String, dynamic>> editarFornecedor({
+    required int fornecedorId,
+    required int eventoId,
+    required String nome,
+    required String categoria,
+    required String telefone,
+    required String email,
+    required double valor,
+    required String observacao,
+  }) async {
+    final tokenAdmin = token;
+
+    if (tokenAdmin == null || tokenAdmin.isEmpty) {
+      throw Exception('Administrador não autenticado.');
+    }
+
+    final response = await http
+        .put(
+          Uri.parse('$baseUrl/fornecedores/$fornecedorId'),
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $tokenAdmin',
+          },
+          body: jsonEncode({
+            'evento_id': eventoId,
+            'nome': nome.trim(),
+            'categoria': categoria.trim(),
+            'telefone': telefone.trim(),
+            'email': email.trim().toLowerCase(),
+            'valor': valor,
+            'observacao': observacao.trim(),
+          }),
+        )
+        .timeout(const Duration(seconds: 25));
+
+    dynamic dados;
+
+    try {
+      dados = jsonDecode(utf8.decode(response.bodyBytes));
+    } catch (_) {
+      throw Exception('Resposta inválida do servidor.');
+    }
+
+    if (dados is! Map<String, dynamic>) {
+      throw Exception('Formato de resposta inválido.');
+    }
+
+    if (response.statusCode != 200) {
+      throw Exception(dados['erro'] ?? 'Erro ao atualizar fornecedor.');
+    }
+
+    return dados;
+  }
+
+  static Future<Map<String, dynamic>> excluirFornecedor({
+    required int fornecedorId,
+    required int eventoId,
+  }) async {
+    final tokenAdmin = token;
+
+    if (tokenAdmin == null || tokenAdmin.isEmpty) {
+      throw Exception('Administrador não autenticado.');
+    }
+
+    final response = await http
+        .delete(
+          Uri.parse('$baseUrl/fornecedores/evento/$eventoId/$fornecedorId'),
+          headers: {
+            'Authorization': 'Bearer $tokenAdmin',
+            'Accept': 'application/json',
+          },
+        )
+        .timeout(const Duration(seconds: 25));
+
+    dynamic dados;
+
+    try {
+      dados = jsonDecode(utf8.decode(response.bodyBytes));
+    } catch (_) {
+      throw Exception('Resposta inválida do servidor.');
+    }
+
+    if (dados is! Map<String, dynamic>) {
+      throw Exception('Formato de resposta inválido.');
+    }
+
+    if (response.statusCode != 200) {
+      throw Exception(dados['erro'] ?? 'Erro ao excluir fornecedor.');
+    }
+
+    return dados;
+  }
+
   static Future cadastrarUsuario({
     required String nome,
     required String email,

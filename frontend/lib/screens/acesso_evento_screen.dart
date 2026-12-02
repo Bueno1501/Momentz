@@ -57,7 +57,7 @@ class _AcessoEventoScreenState extends State<AcessoEventoScreen> {
                     textCapitalization: TextCapitalization.words,
                     style: const TextStyle(color: Colors.white),
                     decoration: InputDecoration(
-                      labelText: 'Nome completo',
+                      labelText: 'Nome',
                       labelStyle: const TextStyle(color: lilas),
                       prefixIcon: const Icon(
                         Icons.person_outline,

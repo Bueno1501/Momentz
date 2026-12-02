@@ -202,7 +202,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       fit: BoxFit.cover,
                       alignment: Alignment.center,
 
-                      errorBuilder: (_, __, ___) {
+                      errorBuilder: (_, _, _) {
                         return Container(color: const Color(0xFF21052F));
                       },
                     ),
@@ -521,6 +521,21 @@ class _LoginScreenState extends State<LoginScreen> {
                             ),
                           );
                         },
+                      ),
+                    ),
+                    Positioned(
+                      top: 8,
+                      left: 8,
+                      child: SafeArea(
+                        child: IconButton(
+                          tooltip: 'Voltar',
+                          onPressed: carregando
+                              ? null
+                              : () => Navigator.pop(context),
+                          icon: const Icon(Icons.arrow_back_rounded),
+                          color: Colors.white,
+                          iconSize: 30,
+                        ),
                       ),
                     ),
                   ],

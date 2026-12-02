@@ -230,9 +230,23 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  // ============================================================
-  // CARD DO EVENTO SELECIONADO
-  // ============================================================
+  String formatarData(dynamic data) {
+    if (data == null || data.toString().trim().isEmpty) {
+      return '-';
+    }
+
+    final dataConvertida = DateTime.tryParse(data.toString());
+
+    if (dataConvertida == null) {
+      return '-';
+    }
+
+    final dia = dataConvertida.day.toString().padLeft(2, '0');
+    final mes = dataConvertida.month.toString().padLeft(2, '0');
+    final ano = dataConvertida.year;
+
+    return '$dia/$mes/$ano';
+  }
 
   Widget cardEvento() {
     final evento = eventoSelecionado!;
@@ -243,7 +257,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
     final quantidade = evento['quantidade_convidados']?.toString() ?? '-';
 
-    final dataEvento = evento['data_evento']?.toString() ?? '-';
+    final dataEvento = formatarData(evento['data_evento']);
 
     return Container(
       width: double.infinity,
@@ -353,16 +367,12 @@ class _HomeScreenState extends State<HomeScreen> {
           linhaInformacao(
             icone: Icons.calendar_today_outlined,
             titulo: 'Data do evento',
-            valor: dataEvento == 'null' ? '-' : dataEvento,
+            valor: dataEvento,
           ),
         ],
       ),
     );
   }
-
-  // ============================================================
-  // BOTÃO MEUS EVENTOS
-  // ============================================================
 
   Widget seletorEventos() {
     return Container(
@@ -909,7 +919,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         'assets/images/fundo_home.png',
                         fit: BoxFit.cover,
                         alignment: Alignment.center,
-                        errorBuilder: (_, __, ___) {
+                        errorBuilder: (_, _, _) {
                           return Container(color: roxoEscuro);
                         },
                       ),
