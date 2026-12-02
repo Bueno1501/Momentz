@@ -294,10 +294,12 @@ class _ConviteScreenState extends State<ConviteScreen> {
   }
 
   Future<void> _responderConvite(String status) async {
-    if (widget.modoPrevia) return;
+    if (widget.modoPrevia || enviando) return;
 
-    final nome = nomeController.text.trim();
-    final email = emailController.text.trim();
+    final nome = nomeController.text.trim().replaceAll(RegExp(r'\s+'), ' ');
+
+    final email = emailController.text.trim().toLowerCase();
+
     final telefone = telefoneController.text.replaceAll(RegExp(r'\D'), '');
 
     if (nome.isEmpty || email.isEmpty || telefone.isEmpty) {
@@ -305,7 +307,29 @@ class _ConviteScreenState extends State<ConviteScreen> {
       return;
     }
 
-    if (!email.contains('@') || !email.contains('.')) {
+    final quantidadeLetras = RegExp(
+      r'\p{L}',
+      unicode: true,
+    ).allMatches(nome).length;
+
+    final nomeValido = RegExp(
+      r"^\p{L}+(?:[ '’-]\p{L}+)*$",
+      unicode: true,
+    ).hasMatch(nome);
+
+    if (quantidadeLetras < 5 ||
+        nome.length > 80 ||
+        !nomeValido ||
+        !nome.contains(' ')) {
+      _mostrarAviso(
+        'Informe seu nome completo e '
+        'sem caracteres inválidos.',
+      );
+      return;
+    }
+
+    if (email.length > 100 ||
+        !RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(email)) {
       _mostrarAviso('Informe um e-mail válido.');
       return;
     }
@@ -357,11 +381,27 @@ class _ConviteScreenState extends State<ConviteScreen> {
 
       if (!mounted) return;
 
-      if (resposta.statusCode == 201) {
+      if (resposta.statusCode == 200 || resposta.statusCode == 201) {
+        nomeController.clear();
+        emailController.clear();
+        telefoneController.clear();
+        criancas03Controller.clear();
+        criancas47Controller.clear();
+        acompanhantes8Controller.clear();
+
+        FocusScope.of(context).unfocus();
+
         _mostrarAviso(
           status == 'CONFIRMADO'
               ? 'Presença confirmada com sucesso!'
               : 'Recusa registrada com sucesso.',
+        );
+      } else if (resposta.statusCode == 409 &&
+          dados['codigo'] == 'EMAIL_JA_CONFIRMADO') {
+        _mostrarAviso(
+          'Este e-mail já confirmou presença neste evento. '
+          'Não é possível realizar uma nova confirmação.',
+          tituloPersonalizado: 'Presença já confirmada!',
         );
       } else {
         _mostrarAviso(
@@ -616,7 +656,32 @@ class _ConviteScreenState extends State<ConviteScreen> {
 
                     TextField(
                       controller: nomeController,
+                      enabled: !enviando,
                       textCapitalization: TextCapitalization.words,
+                      keyboardType: TextInputType.name,
+                      inputFormatters: [
+                        TextInputFormatter.withFunction((oldValue, newValue) {
+                          if (!newValue.composing.isCollapsed) {
+                            return newValue;
+                          }
+
+                          final texto = newValue.text;
+
+                          final caracteresValidos = RegExp(
+                            r"^[\p{L} '’-]*$",
+                            unicode: true,
+                          ).hasMatch(texto);
+
+                          if (!caracteresValidos ||
+                              texto.startsWith(' ') ||
+                              texto.contains('  ')) {
+                            return oldValue;
+                          }
+
+                          return newValue;
+                        }),
+                        LengthLimitingTextInputFormatter(80),
+                      ],
                       decoration: const InputDecoration(
                         labelText: 'Nome completo',
                         prefixIcon: Icon(Icons.person_outline),
@@ -769,7 +834,7 @@ class _ConviteScreenState extends State<ConviteScreen> {
     );
   }
 
-  void _mostrarAviso(String mensagem) {
+  void _mostrarAviso(String mensagem, {String? tituloPersonalizado}) {
     if (!mounted) return;
 
     final mensagemMinuscula = mensagem.toLowerCase();
@@ -792,7 +857,7 @@ class _ConviteScreenState extends State<ConviteScreen> {
     } else {
       icone = Icons.warning_amber_rounded;
       cor = const Color(0xFFFF9800);
-      titulo = 'Atenção!';
+      titulo = tituloPersonalizado ?? 'Atenção!';
     }
 
     showDialog<void>(

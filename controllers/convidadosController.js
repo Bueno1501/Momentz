@@ -341,7 +341,7 @@ const cadastrarConvidadoPublico = async (req, res) => {
   ) {
     return res.status(400).json({
       codigo: "NOME_INVALIDO",
-      erro: "Informe seu nome completo com pelo menos 5 letras, sem números ou caracteres inválidos.",
+      erro: "Informe seu nome completo com pelo menos 5 letras, caracteres inválidos.",
     });
   }
 
