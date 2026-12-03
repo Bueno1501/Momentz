@@ -4,7 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
 import '../services/api_service.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:url_launcher/url_launcher.dart';
+import '../services/download_service.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 class GaleriaScreen extends StatefulWidget {
@@ -27,6 +27,7 @@ class _GaleriaScreenState extends State<GaleriaScreen> {
   bool carregandoParticipantes = true;
   bool removendoParticipante = false;
   bool excluindoFoto = false;
+  bool baixandoFoto = false;
 
   String? erroParticipantes;
 
@@ -150,25 +151,55 @@ class _GaleriaScreenState extends State<GaleriaScreen> {
     }
   }
 
-  Future<void> baixarFoto(String urlFoto) async {
+  Future<void> baixarFoto(String urlFoto, String nomeArquivo) async {
+    if (!mounted || baixandoFoto) return;
+
+    setState(() {
+      baixandoFoto = true;
+    });
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Preparando download da foto...')),
+    );
+
     try {
-      final uri = Uri.tryParse(urlFoto);
+      final baixou = await DownloadService.baixarFoto(
+        urlFoto: urlFoto,
+        nomeArquivo: nomeArquivo,
+      );
 
-      if (uri == null || !uri.hasScheme) {
-        throw Exception('O endereço da foto não é uma URL válida.');
-      }
+      if (!mounted) return;
 
-      final abriu = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
 
-      if (!abriu) {
-        throw Exception('Não foi possível abrir o endereço da foto.');
-      }
+      if (!baixou) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          backgroundColor: Colors.green,
+          content: Text('Download da foto solicitado!'),
+        ),
+      );
     } catch (erro) {
       if (!mounted) return;
 
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Erro ao abrir foto: $erro')));
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: Colors.red,
+          content: Text(
+            'Erro ao baixar foto. Atualize a galeria '
+            'e tente novamente.',
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          baixandoFoto = false;
+        });
+      }
     }
   }
 
@@ -651,7 +682,10 @@ class _GaleriaScreenState extends State<GaleriaScreen> {
                     mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                     children: [
                       TextButton.icon(
-                        onPressed: () => baixarFoto(urlFoto),
+                        onPressed: () => baixarFoto(
+                          urlFoto,
+                          foto['nome_arquivo']?.toString() ?? '',
+                        ),
                         icon: const Icon(Icons.download),
                         label: const Text('Baixar'),
                       ),
