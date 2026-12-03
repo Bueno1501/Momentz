@@ -578,8 +578,6 @@ class _ConvidadosScreenState extends State<ConvidadosScreen> {
 
                   if (!dialogContext.mounted) return;
                   Navigator.pop(dialogContext);
-
-                  aviso('Link copiado!');
                 },
                 icon: const Icon(Icons.copy),
                 label: const Text('Copiar link'),
