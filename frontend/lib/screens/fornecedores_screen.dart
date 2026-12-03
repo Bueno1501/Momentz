@@ -195,15 +195,6 @@ class _FornecedoresScreenState extends State<FornecedoresScreen> {
 
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            resposta['mensagem']?.toString() ??
-                'Solicitação de cadastro finalizada.',
-          ),
-        ),
-      );
-
       nomeController.clear();
       categoriaController.clear();
       telefoneController.clear();
@@ -212,6 +203,15 @@ class _FornecedoresScreenState extends State<FornecedoresScreen> {
       observacaoController.clear();
 
       await carregarFornecedores();
+
+      if (!mounted) return;
+
+      await exibirAlertaSucesso(
+        titulo: 'Fornecedor cadastrado!',
+        mensagem:
+            resposta['mensagem']?.toString() ??
+            'Fornecedor cadastrado com sucesso.',
+      );
     } catch (e) {
       if (!mounted) return;
 
@@ -1013,7 +1013,6 @@ class _FornecedoresScreenState extends State<FornecedoresScreen> {
 
                 const SizedBox(width: 6),
 
-                // BOTÃO DE EDITAR
                 IconButton(
                   tooltip: 'Editar fornecedor',
                   onPressed: excluindo || editando || cadastrando

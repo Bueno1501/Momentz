@@ -3,6 +3,8 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:frontend/services/api_service.dart';
+import 'package:currency_text_input_formatter/currency_text_input_formatter.dart';
+import 'package:intl/intl.dart';
 
 class PresentesScreen extends StatefulWidget {
   final int eventoId;
@@ -129,16 +131,16 @@ class _PresentesScreenState extends State<PresentesScreen> {
     );
   }
 
-  // ============================================================
-  // FORMATAR VALOR
-  // ============================================================
-
   String formatarValor(dynamic valor) {
     if (valor == null) return '';
 
     final numero = double.tryParse(valor.toString()) ?? 0;
 
-    return 'R\$ ${numero.toStringAsFixed(2).replaceAll('.', ',')}';
+    return NumberFormat.currency(
+      locale: 'pt_BR',
+      symbol: 'R\$',
+      decimalDigits: 2,
+    ).format(numero);
   }
 
   Future<bool?> verificarMercadoPago() async {
@@ -275,7 +277,9 @@ class _PresentesScreenState extends State<PresentesScreen> {
 
       valorNumerico = double.tryParse(valorLimpo);
 
-      if (valorNumerico == null || valorNumerico <= 0) {
+      if (valorNumerico == null ||
+          !valorNumerico.isFinite ||
+          valorNumerico <= 0) {
         mostrarMensagem('Informe um valor válido.');
         return false;
       }
@@ -370,10 +374,6 @@ class _PresentesScreenState extends State<PresentesScreen> {
       ),
     );
   }
-
-  // ============================================================
-  // EXCLUIR PRESENTE
-  // ============================================================
 
   Future<void> excluirPresente(int presenteId) async {
     final confirmar = await showDialog<bool>(
@@ -1045,6 +1045,13 @@ class _FormularioPresenteDialogState extends State<_FormularioPresenteDialog> {
 
   bool salvando = false;
 
+  final valorFormatter = CurrencyTextInputFormatter.currency(
+    locale: 'pt_BR',
+    decimalDigits: 2,
+    symbol: 'R\$',
+    enableNegative: false,
+  );
+
   static const Map<String, IconData> iconesPresentes =
       _PresentesScreenState.iconesPresentes;
 
@@ -1062,8 +1069,10 @@ class _FormularioPresenteDialogState extends State<_FormularioPresenteDialog> {
       text: presente?['descricao']?.toString() ?? '',
     );
 
+    final valorAtual = double.tryParse(presente?['valor']?.toString() ?? '');
+
     valorController = TextEditingController(
-      text: presente?['valor']?.toString().replaceAll('.', ',') ?? '',
+      text: valorAtual == null ? '' : valorFormatter.formatDouble(valorAtual),
     );
 
     linkController = TextEditingController(
@@ -1301,10 +1310,8 @@ class _FormularioPresenteDialogState extends State<_FormularioPresenteDialog> {
                   label: 'Valor do presente',
                   iconeCampo: Icons.attach_money,
                   mobile: mobile,
-                  teclado: const TextInputType.numberWithOptions(decimal: true),
-                  formatters: [
-                    FilteringTextInputFormatter.allow(RegExp(r'[0-9,.]')),
-                  ],
+                  teclado: TextInputType.number,
+                  formatters: [valorFormatter],
                 ),
 
               if (tipo == 'LISTA_EXTERNA')
