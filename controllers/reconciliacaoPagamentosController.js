@@ -25,9 +25,6 @@ const reconciliarPagamento = async (req, res) => {
     });
   }
 
-  // IMPORTANTE:
-  // Este campo precisa corresponder ao que o
-  // authMiddleware realmente coloca em req.
   const administradorId = req.usuario?.usuario_id;
 
   if (!administradorId) {
@@ -37,8 +34,6 @@ const reconciliarPagamento = async (req, res) => {
   }
 
   try {
-    // O JOIN com evento garante que o administrador
-    // só acesse pagamentos dos próprios eventos.
     const registros = await consultarBanco(
       `
       SELECT
@@ -159,8 +154,6 @@ const reconciliarPagamento = async (req, res) => {
       );
     }
 
-    // Consulta novamente para devolver o estado
-    // efetivamente persistido no MySQL.
     const atualizados = await consultarBanco(
       `
       SELECT

@@ -25,6 +25,10 @@ const {
 } = require('../controllers/reconciliacaoPagamentosController');
 
 
+const {
+    listarContribuicoes
+} = require('../controllers/contribuicoesController');
+
 
 router.post(
   '/checkout/presente',
@@ -52,6 +56,12 @@ router.get(
   '/pix/:pagamentoId/status',
   authConvidadoMiddleware,
   consultarStatusPix
+);
+
+router.get(
+    '/admin/:eventoId/presente/:presenteId/contribuicoes',
+    authMiddleware,
+    listarContribuicoes
 );
 
 router.post(
