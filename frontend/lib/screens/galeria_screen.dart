@@ -553,13 +553,22 @@ class _GaleriaScreenState extends State<GaleriaScreen> {
 
     if (urlFoto.isEmpty) return;
 
-    final nomeConvidado = foto['nome_convidado']?.toString();
+    final nomeAutor = foto['nome_convidado']?.toString().trim() ?? '';
 
-    final enviadoPor = foto['convidado_id'] == null
-        ? 'Administrador'
-        : (nomeConvidado != null && nomeConvidado.isNotEmpty
-              ? nomeConvidado
-              : 'Convidado');
+    final convidadoId = foto['convidado_id'];
+    final galeriaUsuarioId = foto['galeria_usuario_id'];
+
+    final String enviadoPor;
+
+    if (nomeAutor.isNotEmpty) {
+      enviadoPor = nomeAutor;
+    } else if (galeriaUsuarioId != null) {
+      enviadoPor = 'Participante da galeria';
+    } else if (convidadoId != null) {
+      enviadoPor = 'Convidado';
+    } else {
+      enviadoPor = 'Administrador';
+    }
 
     showDialog(
       context: context,
@@ -1427,9 +1436,10 @@ class _GaleriaScreenState extends State<GaleriaScreen> {
               final paineis = Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  botaoAdicionarFotos(),
-
-                  const SizedBox(height: 16),
+                  if (telaLarga) ...[
+                    botaoAdicionarFotos(),
+                    const SizedBox(height: 16),
+                  ],
 
                   construirPaineisInferiores(),
 
