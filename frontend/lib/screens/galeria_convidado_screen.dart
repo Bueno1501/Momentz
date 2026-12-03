@@ -1,9 +1,8 @@
 import 'dart:typed_data';
-
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
-
 import '../services/api_service.dart';
+import '../services/download_service.dart';
 
 class GaleriaConvidadoScreen extends StatefulWidget {
   const GaleriaConvidadoScreen({super.key});
@@ -21,6 +20,7 @@ class _GaleriaConvidadoScreenState extends State<GaleriaConvidadoScreen> {
 
   bool carregando = true;
   bool enviando = false;
+  bool baixandoFoto = false;
 
   @override
   void initState() {
@@ -128,59 +128,168 @@ class _GaleriaConvidadoScreenState extends State<GaleriaConvidadoScreen> {
     }
   }
 
-  void visualizarFoto(String urlFoto) {
-    if (urlFoto.isEmpty) return;
+  Future<void> baixarFoto(String urlFoto, String nomeArquivo) async {
+    if (!mounted || baixandoFoto) return;
 
-    showDialog(
-      context: context,
-      builder: (dialogContext) => Dialog(
-        backgroundColor: roxoEscuro,
-        child: Stack(
-          children: [
-            SizedBox(
-              height: 500,
-              child: InteractiveViewer(
-                child: Image.network(
-                  urlFoto,
-                  fit: BoxFit.contain,
-                  errorBuilder: (context, error, stackTrace) {
-                    return const Center(
-                      child: Icon(
-                        Icons.broken_image,
-                        color: Colors.white,
-                        size: 50,
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ),
+    setState(() {
+      baixandoFoto = true;
+    });
 
-            Positioned(
-              right: 5,
-              top: 5,
-              child: IconButton(
-                onPressed: () {
-                  Navigator.pop(dialogContext);
-                },
-                icon: const Icon(Icons.close, color: Colors.white),
-              ),
-            ),
-          ],
+    try {
+      final baixou = await DownloadService.baixarFoto(
+        urlFoto: urlFoto,
+        nomeArquivo: nomeArquivo,
+      );
+
+      if (!mounted || !baixou) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          backgroundColor: Colors.green,
+          content: Text('Download da foto solicitado!'),
         ),
-      ),
-    );
+      );
+    } catch (_) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          backgroundColor: Colors.red,
+          content: Text(
+            'Erro ao baixar foto. Atualize a galeria '
+            'e tente novamente.',
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          baixandoFoto = false;
+        });
+      }
+    }
   }
 
-  // ============================================================
-  // CARTÃO DA FOTO
-  // ============================================================
+  void visualizarFoto(Map<String, dynamic> foto) {
+    final urlFoto = foto['url_foto']?.toString() ?? '';
+    final nomeArquivo = foto['nome_arquivo']?.toString() ?? '';
+
+    if (urlFoto.isEmpty) return;
+
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, atualizarDialog) {
+            final alturaTela = MediaQuery.of(context).size.height;
+
+            return Dialog(
+              backgroundColor: roxoEscuro,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(22),
+              ),
+              child: SizedBox(
+                width: 600,
+                height: alturaTela * 0.75,
+                child: Column(
+                  children: [
+                    // VISUALIZAÇÃO DA FOTO
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.all(8),
+                        child: InteractiveViewer(
+                          child: Image.network(
+                            urlFoto,
+                            fit: BoxFit.contain,
+                            width: double.infinity,
+                            errorBuilder: (context, error, stackTrace) {
+                              return const Center(
+                                child: Icon(
+                                  Icons.broken_image,
+                                  color: Colors.white,
+                                  size: 50,
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+                    ),
+
+                    const Divider(height: 1, color: Colors.white24),
+
+                    // BOTÕES
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 10,
+                        horizontal: 8,
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                        children: [
+                          // BAIXAR FOTO
+                          TextButton.icon(
+                            onPressed: baixandoFoto
+                                ? null
+                                : () async {
+                                    final download = baixarFoto(
+                                      urlFoto,
+                                      nomeArquivo,
+                                    );
+
+                                    atualizarDialog(() {});
+
+                                    await download;
+
+                                    if (!context.mounted) return;
+
+                                    atualizarDialog(() {});
+                                  },
+                            icon: baixandoFoto
+                                ? const SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: magenta,
+                                    ),
+                                  )
+                                : const Icon(Icons.download, color: magenta),
+                            label: Text(
+                              baixandoFoto ? 'Baixando...' : 'Baixar',
+                              style: const TextStyle(color: Colors.white),
+                            ),
+                          ),
+
+                          // FECHAR VISUALIZAÇÃO
+                          TextButton.icon(
+                            onPressed: () {
+                              Navigator.pop(dialogContext);
+                            },
+                            icon: const Icon(Icons.close, color: Colors.white),
+                            label: const Text(
+                              'Fechar',
+                              style: TextStyle(color: Colors.white),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
 
   Widget _cartaoFoto(Map<String, dynamic> foto) {
     final urlFoto = foto['url_foto']?.toString() ?? '';
 
     return GestureDetector(
-      onTap: () => visualizarFoto(urlFoto),
+      onTap: () => visualizarFoto(foto),
       child: Card(
         clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
