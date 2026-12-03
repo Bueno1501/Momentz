@@ -530,6 +530,59 @@ class ApiService {
     );
   }
 
+  static Future<Map<String, dynamic>> buscarContribuicoesPresente({
+    required int eventoId,
+    required int presenteId,
+  }) async {
+    final tokenAdmin = token;
+
+    if (tokenAdmin == null || tokenAdmin.isEmpty) {
+      throw Exception('Administrador não autenticado.');
+    }
+
+    if (eventoId <= 0 || presenteId <= 0) {
+      throw ArgumentError('Evento ou presente inválido.');
+    }
+
+    final resposta = await http
+        .get(
+          Uri.parse(
+            '$baseUrl/pagamentos/admin/$eventoId/'
+            'presente/$presenteId/contribuicoes',
+          ),
+          headers: {
+            'Authorization': 'Bearer $tokenAdmin',
+            'Accept': 'application/json',
+          },
+        )
+        .timeout(const Duration(seconds: 25));
+
+    dynamic dados;
+
+    try {
+      dados = jsonDecode(utf8.decode(resposta.bodyBytes));
+    } catch (_) {
+      throw Exception(
+        'Resposta inválida do servidor (${resposta.statusCode}).',
+      );
+    }
+
+    if (resposta.statusCode != 200) {
+      throw Exception(
+        dados is Map
+            ? dados['erro']?.toString() ??
+                  'Não foi possível consultar as contribuições.'
+            : 'Erro HTTP ${resposta.statusCode}.',
+      );
+    }
+
+    if (dados is! Map<String, dynamic> || dados['contribuicoes'] is! List) {
+      throw Exception('Formato de resposta inválido.');
+    }
+
+    return dados;
+  }
+
   static Future<Map<String, dynamic>> editarPresente({
     required int presenteId,
     required String nomePresente,

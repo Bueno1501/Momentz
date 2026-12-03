@@ -414,9 +414,17 @@ class _PresentesScreenState extends State<PresentesScreen> {
     }
   }
 
-  // ============================================================
-  // CARD DO PRESENTE
-  // ============================================================
+  Future<void> abrirContribuicoes(int presenteId) async {
+    if (!mounted) return;
+
+    await showDialog<void>(
+      context: context,
+      builder: (_) => _ContribuicoesPresenteDialog(
+        eventoId: widget.eventoId,
+        presenteId: presenteId,
+      ),
+    );
+  }
 
   Widget construirCard(Map<String, dynamic> presente) {
     final nome = presente['nome_presente']?.toString() ?? '';
@@ -427,6 +435,8 @@ class _PresentesScreenState extends State<PresentesScreen> {
     final icone = iconesPresentes[iconeNome] ?? Icons.card_giftcard;
 
     final presenteId = int.tryParse(presente['presente_id'].toString());
+
+    final ehMomentz = presente['tipo_presente'] == 'MOMENTZ';
 
     return Container(
       decoration: BoxDecoration(
@@ -445,7 +455,7 @@ class _PresentesScreenState extends State<PresentesScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Expanded(
-            flex: 5,
+            flex: ehMomentz ? 4 : 5,
             child: Container(
               decoration: const BoxDecoration(
                 gradient: LinearGradient(
@@ -457,7 +467,7 @@ class _PresentesScreenState extends State<PresentesScreen> {
             ),
           ),
           Expanded(
-            flex: 4,
+            flex: ehMomentz ? 6 : 4,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(12, 9, 8, 5),
               child: Column(
@@ -482,6 +492,47 @@ class _PresentesScreenState extends State<PresentesScreen> {
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(color: roxo, fontSize: 14),
                   ),
+                  if (ehMomentz && presenteId != null) ...[
+                    const SizedBox(height: 8),
+
+                    SizedBox(
+                      width: double.infinity,
+                      height: 38,
+                      child: ElevatedButton(
+                        onPressed: () {
+                          abrirContribuicoes(presenteId);
+                        },
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: roxoClaro,
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                        child: const Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(Icons.volunteer_activism_outlined, size: 17),
+                            SizedBox(width: 5),
+                            Flexible(
+                              child: Text(
+                                'Ver contribuições',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+
                   const Spacer(),
                   Row(
                     children: [
@@ -854,6 +905,9 @@ class _PresentesScreenState extends State<PresentesScreen> {
             crossAxisSpacing: 12,
             mainAxisSpacing: 14,
             childAspectRatio: colunas == 1 ? 1.5 : 0.78,
+            mainAxisExtent: abaSelecionada == 0
+                ? (colunas == 1 ? 280.0 : 310.0)
+                : null,
           ),
           itemBuilder: (context, index) {
             return construirCard(
@@ -864,10 +918,6 @@ class _PresentesScreenState extends State<PresentesScreen> {
       },
     );
   }
-
-  // ============================================================
-  // TELA PRINCIPAL
-  // ============================================================
 
   @override
   Widget build(BuildContext context) {
@@ -998,10 +1048,6 @@ class _PresentesScreenState extends State<PresentesScreen> {
   }
 }
 
-// ============================================================
-// FORMULÁRIO INDEPENDENTE
-// ============================================================
-
 class _FormularioPresenteDialog extends StatefulWidget {
   final Map<String, dynamic>? presente;
   final String? tipoInicial;
@@ -1096,10 +1142,6 @@ class _FormularioPresenteDialogState extends State<_FormularioPresenteDialog> {
     super.dispose();
   }
 
-  // ============================================================
-  // SALVAR
-  // ============================================================
-
   Future<void> salvar() async {
     if (salvando) return;
 
@@ -1129,10 +1171,6 @@ class _FormularioPresenteDialogState extends State<_FormularioPresenteDialog> {
       Navigator.of(context).pop(true);
     }
   }
-
-  // ============================================================
-  // CAMPOS RESPONSIVOS
-  // ============================================================
 
   Widget campo({
     required TextEditingController controller,
@@ -1172,10 +1210,6 @@ class _FormularioPresenteDialogState extends State<_FormularioPresenteDialog> {
       ),
     );
   }
-
-  // ============================================================
-  // CONSTRUIR FORMULÁRIO
-  // ============================================================
 
   @override
   Widget build(BuildContext context) {
@@ -1412,6 +1446,541 @@ class _FormularioPresenteDialogState extends State<_FormularioPresenteDialog> {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ContribuicoesPresenteDialog extends StatefulWidget {
+  final int eventoId;
+  final int presenteId;
+
+  const _ContribuicoesPresenteDialog({
+    required this.eventoId,
+    required this.presenteId,
+  });
+
+  @override
+  State<_ContribuicoesPresenteDialog> createState() =>
+      _ContribuicoesPresenteDialogState();
+}
+
+class _ContribuicoesPresenteDialogState
+    extends State<_ContribuicoesPresenteDialog> {
+  static const Color roxo = Color(0xFF26002F);
+  static const Color roxoClaro = Color(0xFF4B075B);
+  static const Color magenta = Color(0xFFE900C5);
+  static const Color rosa = Color(0xFFFF42DA);
+  static const Color branco = Color(0xFFFFF4FF);
+
+  late Future<Map<String, dynamic>> consulta;
+
+  @override
+  void initState() {
+    super.initState();
+
+    consulta = buscarContribuicoes();
+  }
+
+  Future<Map<String, dynamic>> buscarContribuicoes() {
+    return ApiService.buscarContribuicoesPresente(
+      eventoId: widget.eventoId,
+      presenteId: widget.presenteId,
+    );
+  }
+
+  void atualizarContribuicoes() {
+    setState(() {
+      consulta = buscarContribuicoes();
+    });
+  }
+
+  String formatarValor(dynamic valor) {
+    final numero = double.tryParse(valor?.toString() ?? '');
+
+    if (numero == null || !numero.isFinite) {
+      return 'Valor indisponível';
+    }
+
+    return NumberFormat.currency(
+      locale: 'pt_BR',
+      symbol: 'R\$',
+      decimalDigits: 2,
+    ).format(numero);
+  }
+
+  String formatarData(dynamic valor) {
+    if (valor == null) {
+      return 'Data não informada';
+    }
+
+    final data = DateTime.tryParse(valor.toString());
+
+    if (data == null) {
+      return 'Data não informada';
+    }
+
+    return DateFormat('dd/MM/yyyy').format(data.toLocal());
+  }
+
+  Widget construirResumo({
+    required String titulo,
+    required String valor,
+    required IconData icone,
+    Color corValor = Colors.white,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: roxoClaro,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: rosa.withValues(alpha: 0.25)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icone, color: rosa, size: 25),
+
+          const SizedBox(height: 10),
+
+          Text(
+            titulo,
+            style: const TextStyle(color: Colors.white70, fontSize: 12),
+          ),
+
+          const SizedBox(height: 6),
+
+          Text(
+            valor,
+            style: TextStyle(
+              color: corValor,
+              fontSize: 23,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget construirContribuicao(Map<String, dynamic> contribuicao) {
+    final nome =
+        contribuicao['nome_convidado']?.toString() ??
+        'Convidado não identificado';
+
+    final mensagem = contribuicao['mensagem']?.toString().trim() ?? '';
+
+    final valor = formatarValor(contribuicao['valor_pagamento']);
+
+    final data = formatarData(contribuicao['criado_em']);
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFF391345),
+        borderRadius: BorderRadius.circular(17),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.09)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: rosa.withValues(alpha: 0.15),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.person_outline, color: rosa, size: 24),
+              ),
+
+              const SizedBox(width: 10),
+
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      nome,
+                      style: const TextStyle(
+                        color: branco,
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+
+                    const SizedBox(height: 4),
+
+                    Text(
+                      'Registrado em $data',
+                      style: const TextStyle(
+                        color: Colors.white60,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+              const SizedBox(width: 8),
+
+              Flexible(
+                child: Text(
+                  valor,
+                  textAlign: TextAlign.end,
+                  style: const TextStyle(
+                    color: Color(0xFF83E6A5),
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 12),
+
+          Row(
+            children: [
+              const Icon(
+                Icons.check_circle,
+                color: Color(0xFF83E6A5),
+                size: 15,
+              ),
+
+              const SizedBox(width: 5),
+
+              const Text(
+                'Pagamento aprovado',
+                style: TextStyle(
+                  color: Color(0xFF83E6A5),
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 12),
+
+          if (mensagem.isNotEmpty)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: rosa.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(Icons.chat_bubble_outline, color: rosa, size: 19),
+
+                  const SizedBox(width: 9),
+
+                  Expanded(
+                    child: Text(
+                      mensagem,
+                      style: const TextStyle(
+                        color: branco,
+                        fontSize: 14,
+                        height: 1.5,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else
+            const Text(
+              'Não deixou recado.',
+              style: TextStyle(
+                color: Colors.white54,
+                fontSize: 13,
+                fontStyle: FontStyle.italic,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget construirEstadoVazio() {
+    return const Padding(
+      padding: EdgeInsets.symmetric(vertical: 35),
+      child: Center(
+        child: Column(
+          children: [
+            Icon(Icons.volunteer_activism_outlined, color: rosa, size: 55),
+
+            SizedBox(height: 15),
+
+            Text(
+              'Nenhuma contribuição recebida',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: branco,
+                fontSize: 17,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+
+            SizedBox(height: 8),
+
+            Text(
+              'Os pagamentos aprovados e os recados '
+              'dos convidados aparecerão aqui.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: Colors.white60,
+                fontSize: 13,
+                height: 1.5,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget construirConteudo(Map<String, dynamic> dados) {
+    final contribuicoes = dados['contribuicoes'] as List<dynamic>;
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 5, 20, 20),
+      children: [
+        Text(
+          dados['nome_presente']?.toString() ?? 'Presente',
+          style: const TextStyle(
+            color: branco,
+            fontSize: 25,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+
+        const SizedBox(height: 5),
+
+        Text(
+          'Valor do presente: '
+          '${formatarValor(dados['valor_presente'])}',
+          style: const TextStyle(color: Colors.white70, fontSize: 14),
+        ),
+
+        const SizedBox(height: 20),
+
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: construirResumo(
+                titulo: 'Total bruto recebido',
+                valor: formatarValor(dados['total_recebido']),
+                icone: Icons.account_balance_wallet_outlined,
+                corValor: const Color(0xFF83E6A5),
+              ),
+            ),
+
+            const SizedBox(width: 10),
+
+            Expanded(
+              child: construirResumo(
+                titulo: 'Contribuições',
+                valor: dados['quantidade_contribuicoes']?.toString() ?? '0',
+                icone: Icons.volunteer_activism_outlined,
+              ),
+            ),
+          ],
+        ),
+
+        const SizedBox(height: 10),
+
+        const Text(
+          'Valores brutos, sem desconto das taxas do Mercado Pago.',
+          style: TextStyle(color: Colors.white54, fontSize: 11),
+        ),
+
+        const SizedBox(height: 24),
+
+        const Row(
+          children: [
+            Icon(Icons.chat_bubble_outline, color: rosa, size: 22),
+
+            SizedBox(width: 9),
+
+            Expanded(
+              child: Text(
+                'Contribuições e recados',
+                style: TextStyle(
+                  color: branco,
+                  fontSize: 17,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ],
+        ),
+
+        const SizedBox(height: 15),
+
+        if (contribuicoes.isEmpty)
+          construirEstadoVazio()
+        else
+          ...contribuicoes.map(
+            (item) =>
+                construirContribuicao(Map<String, dynamic>.from(item as Map)),
+          ),
+      ],
+    );
+  }
+
+  Widget construirErro() {
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.error_outline, color: rosa, size: 50),
+
+            const SizedBox(height: 15),
+
+            const Text(
+              'Não foi possível carregar as contribuições.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: branco,
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+
+            const SizedBox(height: 10),
+
+            const Text(
+              'Verifique sua conexão ou sessão e tente novamente.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Colors.white70, fontSize: 13),
+            ),
+
+            const SizedBox(height: 20),
+
+            ElevatedButton.icon(
+              onPressed: atualizarContribuicoes,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Tentar novamente'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: magenta,
+                foregroundColor: Colors.white,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tamanho = MediaQuery.sizeOf(context);
+
+    return Dialog(
+      backgroundColor: roxo,
+      insetPadding: const EdgeInsets.all(12),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(24),
+        side: BorderSide(color: rosa.withValues(alpha: 0.45)),
+      ),
+      child: SizedBox(
+        width: 560,
+        height: tamanho.height * 0.85,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 15, 8, 10),
+              child: Row(
+                children: [
+                  const Icon(Icons.card_giftcard, color: rosa, size: 26),
+
+                  const SizedBox(width: 10),
+
+                  const Expanded(
+                    child: Text(
+                      'Contribuições recebidas',
+                      style: TextStyle(
+                        color: branco,
+                        fontSize: 19,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+
+                  IconButton(
+                    tooltip: 'Atualizar contribuições',
+                    onPressed: atualizarContribuicoes,
+                    icon: const Icon(Icons.refresh, color: rosa),
+                  ),
+
+                  IconButton(
+                    tooltip: 'Fechar',
+                    onPressed: () {
+                      Navigator.of(context).pop();
+                    },
+                    icon: const Icon(Icons.close, color: Colors.white),
+                  ),
+                ],
+              ),
+            ),
+
+            Divider(color: Colors.white.withValues(alpha: 0.12)),
+
+            Expanded(
+              child: FutureBuilder<Map<String, dynamic>>(
+                future: consulta,
+                builder: (context, snapshot) {
+                  if (snapshot.connectionState != ConnectionState.done) {
+                    return const Center(
+                      child: CircularProgressIndicator(color: rosa),
+                    );
+                  }
+
+                  if (snapshot.hasError || !snapshot.hasData) {
+                    return construirErro();
+                  }
+
+                  return construirConteudo(snapshot.data!);
+                },
+              ),
+            ),
+
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
+              child: SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: ElevatedButton(
+                  onPressed: () {
+                    Navigator.of(context).pop();
+                  },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: magenta,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(13),
+                    ),
+                  ),
+                  child: const Text(
+                    'Fechar',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
