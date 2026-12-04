@@ -105,14 +105,11 @@ const buscarEventoUsuario = (req, res) => {
       });
     }
 
-    // Retorna uma lista, mesmo quando não existem eventos.
     return res.status(200).json(resultado);
   });
 };
 
-// ============================================================
-// ACESSAR EVENTO PELO CÓDIGO
-// ============================================================
+
 
 const acessarEvento = (req, res) => {
   const { codigo_evento } = req.body;
@@ -499,8 +496,6 @@ const importarFundoConvite = async (req, res) => {
   } catch (erro) {
     console.error("Erro ao importar fundo do convite:", erro);
 
-    // Remove o arquivo novo se a atualização
-    // do banco ainda não tiver sido iniciada.
     if (
       uploadRealizado &&
       !atualizacaoConfirmada &&

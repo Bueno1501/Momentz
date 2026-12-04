@@ -1,7 +1,11 @@
 const conexao = require("../config/db");
 const crypto = require("crypto");
 
-const { enviarArquivo, gerarUrlTemporaria, excluirArquivos } = require("../services/r2Service");
+const {
+  enviarArquivo,
+  gerarUrlTemporaria,
+  excluirArquivos,
+} = require("../services/r2Service");
 
 const consultarBanco = (sql, parametros = []) =>
   new Promise((resolve, reject) => {
@@ -80,6 +84,49 @@ const prepararFotos = async (resultados, validade = 3600) => {
   );
 };
 
+const validarAssinaturaImagem = (arquivo) => {
+  const buffer = arquivo.buffer;
+
+  if (!Buffer.isBuffer(buffer)) {
+    return false;
+  }
+
+  switch (arquivo.mimetype) {
+    case "image/jpeg":
+      return (
+        buffer.length >= 3 &&
+        buffer[0] === 0xff &&
+        buffer[1] === 0xd8 &&
+        buffer[2] === 0xff
+      );
+
+    case "image/png":
+      return (
+        buffer.length >= 8 &&
+        buffer
+          .subarray(0, 8)
+          .equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
+      );
+
+    case "image/webp":
+      return (
+        buffer.length >= 12 &&
+        buffer.toString("ascii", 0, 4) === "RIFF" &&
+        buffer.toString("ascii", 8, 12) === "WEBP"
+      );
+
+    case "image/gif":
+      return (
+        buffer.length >= 6 &&
+        (buffer.toString("ascii", 0, 6) === "GIF87a" ||
+          buffer.toString("ascii", 0, 6) === "GIF89a")
+      );
+
+    default:
+      return false;
+  }
+};
+
 const salvarFotos = async (
   arquivos,
   eventoId,
@@ -100,6 +147,12 @@ const salvarFotos = async (
     if (!extensoesPermitidas[arquivo.mimetype]) {
       return res.status(400).json({
         erro: "Formato de imagem não permitido.",
+      });
+    }
+
+    if (!validarAssinaturaImagem(arquivo)) {
+      return res.status(400).json({
+        erro: "Arquivo de imagem inválido.",
       });
     }
   }
@@ -249,7 +302,6 @@ const uploadFotosAdministrador = async (req, res) => {
     });
   }
 };
-
 
 const listarFotosConvidado = async (req, res) => {
   const { evento_id, convidado_id } = req.convidado;
@@ -463,29 +515,29 @@ const listarFotosAdministrador = async (req, res) => {
 };
 
 const excluirFotoAdministrador = async (req, res) => {
-    if (req.usuario?.tipo_usuario !== "Administrador") {
-        return res.status(403).json({
-            erro: "Acesso permitido somente ao administrador."
-        });
-    }
+  if (req.usuario?.tipo_usuario !== "Administrador") {
+    return res.status(403).json({
+      erro: "Acesso permitido somente ao administrador.",
+    });
+  }
 
-    const usuarioId = req.usuario.usuario_id;
-    const eventoId = Number(req.params.eventoId);
-    const fotoId = Number(req.params.fotoId);
+  const usuarioId = req.usuario.usuario_id;
+  const eventoId = Number(req.params.eventoId);
+  const fotoId = Number(req.params.fotoId);
 
-    if (
-        !Number.isSafeInteger(eventoId) ||
-        eventoId <= 0 ||
-        !Number.isSafeInteger(fotoId) ||
-        fotoId <= 0
-    ) {
-        return res.status(400).json({
-            erro: "Evento ou foto inválidos."
-        });
-    }
+  if (
+    !Number.isSafeInteger(eventoId) ||
+    eventoId <= 0 ||
+    !Number.isSafeInteger(fotoId) ||
+    fotoId <= 0
+  ) {
+    return res.status(400).json({
+      erro: "Evento ou foto inválidos.",
+    });
+  }
 
-    try {
-        const sqlBuscar = `
+  try {
+    const sqlBuscar = `
             SELECT
                 f.foto_id,
                 f.url_foto,
@@ -499,33 +551,33 @@ const excluirFotoAdministrador = async (req, res) => {
             LIMIT 1
         `;
 
-        const fotos = await consultarBanco(sqlBuscar, [
-            fotoId,
-            eventoId,
-            usuarioId
-        ]);
+    const fotos = await consultarBanco(sqlBuscar, [
+      fotoId,
+      eventoId,
+      usuarioId,
+    ]);
 
-        if (fotos.length === 0) {
-            return res.status(404).json({
-                erro: "Foto não encontrada ou acesso não permitido."
-            });
-        }
+    if (fotos.length === 0) {
+      return res.status(404).json({
+        erro: "Foto não encontrada ou acesso não permitido.",
+      });
+    }
 
-        const chave = fotos[0].url_foto;
+    const chave = fotos[0].url_foto;
 
-        if (
-            typeof chave !== "string" ||
-            !chave.startsWith(`fotos/${eventoId}/`) ||
-            chave.length <= `fotos/${eventoId}/`.length
-        ) {
-            return res.status(409).json({
-                erro: "Arquivo da foto inválido."
-            });
-        }
+    if (
+      typeof chave !== "string" ||
+      !chave.startsWith(`fotos/${eventoId}/`) ||
+      chave.length <= `fotos/${eventoId}/`.length
+    ) {
+      return res.status(409).json({
+        erro: "Arquivo da foto inválido.",
+      });
+    }
 
-        await excluirArquivos(chave);
+    await excluirArquivos(chave);
 
-        const sqlExcluir = `
+    const sqlExcluir = `
             DELETE f
             FROM foto f
             INNER JOIN evento e
@@ -536,31 +588,30 @@ const excluirFotoAdministrador = async (req, res) => {
               AND f.url_foto = ?
         `;
 
-        const resultado = await consultarBanco(sqlExcluir, [
-            fotoId,
-            eventoId,
-            usuarioId,
-            chave
-        ]);
+    const resultado = await consultarBanco(sqlExcluir, [
+      fotoId,
+      eventoId,
+      usuarioId,
+      chave,
+    ]);
 
-        if (resultado.affectedRows === 0) {
-            return res.status(409).json({
-                erro: "Não foi possível finalizar a exclusão."
-            });
-        }
-
-        return res.status(200).json({
-            mensagem: "Foto excluída com sucesso!",
-            foto_id: fotoId
-        });
-
-    } catch (erro) {
-        console.error("Erro ao excluir foto:", erro);
-
-        return res.status(500).json({
-            erro: "Não foi possível excluir a foto."
-        });
+    if (resultado.affectedRows === 0) {
+      return res.status(409).json({
+        erro: "Não foi possível finalizar a exclusão.",
+      });
     }
+
+    return res.status(200).json({
+      mensagem: "Foto excluída com sucesso!",
+      foto_id: fotoId,
+    });
+  } catch (erro) {
+    console.error("Erro ao excluir foto:", erro);
+
+    return res.status(500).json({
+      erro: "Não foi possível excluir a foto.",
+    });
+  }
 };
 
 module.exports = {
@@ -571,5 +622,5 @@ module.exports = {
   listarFotosConvidado,
   listarFotosAdministrador,
   listarFotosGaleria,
-  excluirFotoAdministrador
+  excluirFotoAdministrador,
 };

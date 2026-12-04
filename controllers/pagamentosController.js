@@ -430,14 +430,10 @@ const assinaturaWebhookValida = (req) => {
     return rejeitar("timestamp não numérico");
   }
 
-  // Mantemos proteção contra timestamps muito futuros.
-  // Não rejeitamos automaticamente reentregas antigas,
-  // pois a autenticidade depende da assinatura HMAC.
   if (timestampMs > Date.now() + 5 * 60 * 1000) {
     return rejeitar("timestamp no futuro");
   }
 
-  // Montagem do manifesto conforme a documentação.
   let manifesto = "";
 
   if (typeof dataId === "string" && dataId.trim()) {
@@ -497,8 +493,7 @@ const receberWebhookMercadoPago = async (req, res) => {
   }
 
   try {
-    // Identifica a conta Mercado Pago que recebeu
-    // a notificação.
+   
     const userIdNotificado = req.body?.user_id;
 
     let conta = null;
@@ -520,8 +515,6 @@ const receberWebhookMercadoPago = async (req, res) => {
       conta = contas[0] || null;
     }
 
-    // Notificações repetidas podem já ter
-    // o ID do pagamento registrado.
     if (!conta) {
       const contas = await consultarBanco(
         `
@@ -553,7 +546,6 @@ const receberWebhookMercadoPago = async (req, res) => {
 
     const token = descriptografarToken(conta.access_token_enc);
 
-    // Consulta o pagamento diretamente na API oficial.
     const resposta = await fetch(`${MP_API_URL}/v1/payments/${paymentId}`, {
       headers: {
         Authorization: `Bearer ${token}`,
@@ -569,7 +561,6 @@ const receberWebhookMercadoPago = async (req, res) => {
 
     const dados = await resposta.json();
 
-    // Valida os dados retornados pelo Mercado Pago.
     if (
       String(dados.id) !== paymentId ||
       String(dados.collector_id) !== String(conta.mp_user_id) ||
@@ -582,7 +573,6 @@ const receberWebhookMercadoPago = async (req, res) => {
       return res.sendStatus(200);
     }
 
-    // Localiza a tentativa original pelo external_reference.
     const registros = await consultarBanco(
       `
         SELECT
@@ -616,7 +606,6 @@ const receberWebhookMercadoPago = async (req, res) => {
 
     const registro = registros[0];
 
-    // Compara os valores em centavos.
     const esperado = Math.round(Number(registro.valor_pagamento) * 100);
 
     const recebido = Math.round(Number(dados.transaction_amount) * 100);
