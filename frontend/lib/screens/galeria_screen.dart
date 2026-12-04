@@ -141,9 +141,34 @@ class _GaleriaScreenState extends State<GaleriaScreen> {
     } catch (erro) {
       if (!mounted) return;
 
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Erro ao enviar fotos: $erro')));
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) {
+          return AlertDialog(
+            backgroundColor: roxoEscuro,
+            icon: const Icon(
+              Icons.warning_amber_rounded,
+              color: magenta,
+              size: 48,
+            ),
+            title: const Text(
+              'Erro ao enviar fotos',
+              style: TextStyle(color: Colors.white),
+            ),
+            content: Text(
+              erro.toString().replaceFirst('Exception: ', ''),
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: lilas),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('OK', style: TextStyle(color: magenta)),
+              ),
+            ],
+          );
+        },
+      );
     } finally {
       if (mounted) {
         setState(() => enviando = false);
@@ -633,7 +658,6 @@ class _GaleriaScreenState extends State<GaleriaScreen> {
 
                 const Divider(height: 1),
 
-                // INFORMAÇÕES DO REMETENTE
                 Padding(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 20,
@@ -675,7 +699,6 @@ class _GaleriaScreenState extends State<GaleriaScreen> {
 
                 const Divider(height: 1),
 
-                // BOTÕES
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   child: Row(
